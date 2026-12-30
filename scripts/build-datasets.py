@@ -123,9 +123,10 @@ def main():
     subj_order = [s["subject"] for s in raw["subjects"]]
     subjects_summary = [by_subject[name] for name in subj_order if name in by_subject]
 
+    clean_source = raw["source"].replace("GS SCORE - An Institute for Civil Services (iasscore.in), ", "").replace("GS SCORE - An Institute for Civil Services (iasscore.in)", "").strip()
     core_bundle = {
         "title": raw["title"],
-        "source": raw["source"],
+        "source": clean_source,
         "pages_covered": raw["pages_covered"],
         "schema_version": "2.0",
         "total_items": len(items_out),

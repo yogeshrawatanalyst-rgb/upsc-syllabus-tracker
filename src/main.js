@@ -43,6 +43,7 @@ const state = {
   auditCount: 0,
 
   view: 'tracker', // 'tracker' | 'leaderboard' | 'optional' | 'admin'
+  viewAsUser: false, // Admin-only UI preview toggle
   authMode: 'login', // 'login' | 'register'
   authError: '',
   authBusy: false,
@@ -56,8 +57,9 @@ const state = {
   statusFilter: 'ALL', // 'ALL' | 'PENDING' | 'DONE' | 'DUE'
   search: '',
   revThresholdDays: parseInt(localStorage.getItem('upsc-rev-days') || '14', 10) || 14,
-  renderLimit: 120,
+  renderLimit: 180,
   collapsedSections: new Set(),
+  collapsedGroups: new Set(),
   openNoteIds: new Set(),
   mobileSubjectsOpen: false,
 
@@ -82,6 +84,14 @@ const state = {
   adminChangelog: null,
   adminLoading: false,
 };
+
+function isRealAdmin() {
+  return state.user?.role === 'admin';
+}
+
+function isEffectiveAdmin() {
+  return isRealAdmin() && !state.viewAsUser;
+}
 
 function getTheme() {
   return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
@@ -172,12 +182,15 @@ function getFilteredTrackerItems() {
     if (state.statusFilter === 'PENDING' && p.done) return false;
     if (state.statusFilter === 'DUE' && !isNeedsRevision(t.id)) return false;
     if (q) {
-      const hay = `${t.id} ${t.subject} ${t.section} ${t.main_topic} ${t.sub_topic || ''} ${t.topic} ${p.notes || ''}`.toLowerCase();
+      const hay = `${t.subject} ${t.section} ${t.main_topic} ${t.sub_topic || ''} ${t.topic} ${p.notes || ''}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
   });
 }
+
+// Clean human-readable edition label (no institute line)
+const EDITION_LABEL = (coreData.source || 'IAS 2026-27 Edition').trim();
 
 // =========================================================================
 // Rendering
@@ -197,11 +210,17 @@ function render() {
   if (state.view === 'tracker') bodyHtml = renderTracker();
   else if (state.view === 'leaderboard') bodyHtml = renderLeaderboard();
   else if (state.view === 'optional') bodyHtml = renderOptionalSelector();
-  else if (state.view === 'admin' && state.user.role === 'admin') bodyHtml = renderAdmin();
+  else if (state.view === 'admin' && isEffectiveAdmin()) bodyHtml = renderAdmin();
   else bodyHtml = renderTracker();
 
   app.innerHTML = `
     <div class="app-shell">
+      ${isRealAdmin() && state.viewAsUser ? `
+        <div class="preview-banner">
+          <span>Viewing app as a normal user (read-only tags, Admin tab hidden).</span>
+          <button data-action="toggle-view-as-user" type="button">Switch to Admin</button>
+        </div>
+      ` : ''}
       ${renderTopbar()}
       <main class="main-container">${bodyHtml}</main>
     </div>
@@ -210,7 +229,8 @@ function render() {
 }
 
 function renderTopbar() {
-  const isAdmin = state.user.role === 'admin';
+  const showAdmin = isEffectiveAdmin();
+  const realAdmin = isRealAdmin();
   const themeIcon = getTheme() === 'dark' ? icons.sun : icons.moon;
   return `
     <header class="topbar">
@@ -229,16 +249,22 @@ function renderTopbar() {
           <button class="nav-btn ${state.view === 'optional' ? 'active' : ''}" data-action="nav" data-view="optional" type="button">
             ${icons.book}<span>Optional</span>
           </button>
-          ${isAdmin ? `
+          ${showAdmin ? `
           <button class="nav-btn ${state.view === 'admin' ? 'active' : ''}" data-action="nav" data-view="admin" type="button">
             ${icons.shield}<span>Admin</span>
           </button>` : ''}
         </nav>
       </div>
       <div class="topbar-right">
+        ${realAdmin ? `
+          <button class="view-mode-btn ${state.viewAsUser ? 'is-preview' : ''}" data-action="toggle-view-as-user" type="button" title="${state.viewAsUser ? 'Switch back to Admin view' : 'Preview as a normal user'}">
+            ${state.viewAsUser ? icons.shield : icons.eye}
+            <span>${state.viewAsUser ? 'Switch to Admin' : 'View as User'}</span>
+          </button>
+        ` : ''}
         <div class="user-pill" title="Signed in as ${esc(state.user.name)} (${esc(state.user.phone_masked)})">
           <span class="user-pill-name">${esc(state.user.name)}</span>
-          ${isAdmin ? '<span class="role-chip">Admin</span>' : ''}
+          ${showAdmin ? '<span class="role-chip">Admin</span>' : ''}
         </div>
         <button id="theme-toggle-btn" class="btn btn-icon btn-sm" data-action="toggle-theme" type="button" title="Toggle light / dark theme" aria-label="Toggle theme">
           ${themeIcon}
@@ -262,10 +288,10 @@ function renderAuth() {
           <span>UPSC Syllabus Tracker</span>
         </div>
         <div class="auth-hero-copy">
-          <h1>Every microtopic.<br/>Measured with clarity.</h1>
+          <h1>Every microtopic.<br/>Organised with clarity.</h1>
           <p>
             Track your entire UPSC Civil Services journey across Prelims, Mains, Essay, Qualifying Papers,
-            and your chosen Optional Subject — synced across devices with a live aspirant leaderboard.
+            and your chosen Optional Subject — neatly grouped and synced across devices.
           </p>
           <div class="auth-stats">
             <div class="auth-stat">
@@ -283,7 +309,7 @@ function renderAuth() {
           </div>
         </div>
         <div class="auth-hero-foot">
-          <span>GS Score 2026–27 Microtopics + Official UPSC Mains Syllabus</span>
+          <span>${esc(EDITION_LABEL)} · Official UPSC Mains Syllabus</span>
           <span>Cloudflare Workers + D1</span>
         </div>
       </section>
@@ -326,7 +352,7 @@ function renderAuth() {
 
           <p class="auth-hint">
             Your phone number is used strictly for login and never shown on the leaderboard.
-            Only the administrator can edit <span class="mono">P</span>, <span class="mono">M</span>, and <span class="mono">P+M</span> topic tags.
+            Only the administrator can edit P, M, and P+M topic tags.
           </p>
         </div>
       </section>
@@ -340,7 +366,7 @@ function renderTracker() {
   const optSubj = state.user.optional_subject_id ? OPTIONAL_BY_ID.get(state.user.optional_subject_id) : null;
   const scopeTopics = getActiveScopeTopics();
 
-  // Group counts for subject sidebar
+  // Subject sidebar stats
   const subjStats = new Map();
   for (const t of scopeTopics) {
     const entry = subjStats.get(t.subject) || { total: 0, done: 0 };
@@ -359,35 +385,57 @@ function renderTracker() {
 
   const visible = filtered.slice(0, state.renderLimit);
 
-  // Group visible items by (subject, section)
-  const groups = [];
-  const gMap = new Map();
-  for (const t of visible) {
-    const key = `${t.subject}|||${t.section}`;
-    if (!gMap.has(key)) {
-      const g = { key, subject: t.subject, section: t.section, items: [] };
-      gMap.set(key, g);
-      groups.push(g);
-    }
-    gMap.get(key).items.push(t);
+  // Full accurate totals per section and per (section -> main_topic) group
+  const sectionTotals = new Map();
+  const groupTotals = new Map();
+  for (const t of filtered) {
+    const secKey = `${t.subject}|||${t.section}`;
+    const secT = sectionTotals.get(secKey) || { total: 0, done: 0 };
+    secT.total++;
+    if (getProg(t.id).done) secT.done++;
+    sectionTotals.set(secKey, secT);
+
+    const grpKey = `${secKey}|||${t.main_topic}`;
+    const grpT = groupTotals.get(grpKey) || { total: 0, done: 0 };
+    grpT.total++;
+    if (getProg(t.id).done) grpT.done++;
+    groupTotals.set(grpKey, grpT);
   }
 
-  // Exact counts for current section totals
-  const sectionTotals = new Map();
-  for (const t of filtered) {
-    const key = `${t.subject}|||${t.section}`;
-    const s = sectionTotals.get(key) || { total: 0, done: 0, ids: [] };
-    s.total++;
-    if (getProg(t.id).done) s.done++;
-    s.ids.push(t.id);
-    sectionTotals.set(key, s);
+  // Build 3-level hierarchy: Section -> Main Topic Heading -> Sub-topic -> Microtopics
+  const sections = [];
+  const secMap = new Map();
+  for (const t of visible) {
+    const secKey = `${t.subject}|||${t.section}`;
+    if (!secMap.has(secKey)) {
+      const secObj = { key: secKey, subject: t.subject, section: t.section, groups: [], grpMap: new Map() };
+      secMap.set(secKey, secObj);
+      sections.push(secObj);
+    }
+    const secObj = secMap.get(secKey);
+    const grpKey = `${secKey}|||${t.main_topic}`;
+    if (!secObj.grpMap.has(grpKey)) {
+      const grpObj = { key: grpKey, title: t.main_topic, subGroups: [], subMap: new Map() };
+      secObj.grpMap.set(grpKey, grpObj);
+      secObj.groups.push(grpObj);
+    }
+    const grpObj = secObj.grpMap.get(grpKey);
+    const subTitle = (t.sub_topic || '').trim();
+    if (!grpObj.subMap.has(subTitle)) {
+      const subObj = { title: subTitle, items: [] };
+      grpObj.subMap.set(subTitle, subObj);
+      grpObj.subGroups.push(subObj);
+    }
+    grpObj.subMap.get(subTitle).items.push(t);
   }
+
+  const allGroupsCollapsed = sections.length > 0 && sections.every((s) => s.groups.every((g) => state.collapsedGroups.has(g.key)));
 
   return `
     <div class="page-head">
       <div>
         <h1>Syllabus Tracker</h1>
-        <p>${esc(coreData.source)} · ${optSubj ? `Optional: ${esc(optSubj.name)}` : 'No optional selected yet'}</p>
+        <p>${esc(EDITION_LABEL)} · ${optSubj ? `Optional: ${esc(optSubj.name)}` : 'No optional selected yet'}</p>
       </div>
       <div class="page-actions">
         <a class="btn btn-sm" href="/api/export?format=csv" download>${icons.download}<span>Export CSV</span></a>
@@ -398,7 +446,7 @@ function renderTracker() {
     <section class="kpi-grid" aria-label="Progress summary">
       <div class="kpi-card">
         <div class="kpi-label"><span>Overall</span><span>${pct(stats.overall.done, stats.overall.total)}%</span></div>
-        <div class="kpi-value">${stats.overall.done}<span style="font-size:13px;color:var(--ink-muted);font-weight:400"> / ${stats.overall.total}</span></div>
+        <div class="kpi-value">${stats.overall.done}<span style="font-size:13.5px;color:var(--ink-muted);font-weight:400"> / ${stats.overall.total}</span></div>
         <div class="bar"><div class="bar-fill" style="width:${pct(stats.overall.done, stats.overall.total)}%"></div></div>
       </div>
       <button class="kpi-card clickable" data-action="quick-exam" data-exam="P" type="button">
@@ -414,14 +462,14 @@ function renderTracker() {
         <div class="bar"><div class="bar-fill" style="width:${pct(stats.mainsDone, stats.mainsTotal)}%"></div></div>
       </button>
       <div class="kpi-card">
-        <div class="kpi-label"><span>Revisions Logged</span><span>Total</span></div>
+        <div class="kpi-label"><span>Revisions</span><span>Logged</span></div>
         <div class="kpi-value">${stats.overall.revSum}</div>
         <div class="kpi-sub">P: ${stats.core.byTag.P.done}/${stats.core.byTag.P.total} · M: ${stats.core.byTag.M.done}/${stats.core.byTag.M.total} · P+M: ${stats.core.byTag['P+M'].done}/${stats.core.byTag['P+M'].total}</div>
       </div>
       <button class="kpi-card clickable" data-action="quick-due" type="button">
-        <div class="kpi-label"><span>Needs Revision</span><span>&ge;${state.revThresholdDays}d old</span></div>
+        <div class="kpi-label"><span>Needs Revision</span><span>&ge;${state.revThresholdDays}d</span></div>
         <div class="kpi-value">${stats.overall.due}</div>
-        <div class="kpi-sub">Click to filter overdue</div>
+        <div class="kpi-sub">Tap to review overdue</div>
       </button>
     </section>
 
@@ -480,7 +528,7 @@ function renderTracker() {
               </button>
               <div class="search-wrap">
                 ${icons.search}
-                <input id="tracker-search" class="input" type="search" placeholder="Search microtopic, subtopic, note, or ID…" value="${esc(state.search)}" />
+                <input id="tracker-search" class="input" type="search" placeholder="Search headings, subtopics, or notes…" value="${esc(state.search)}" />
               </div>
               <div class="pill-group" role="group" aria-label="Filter by exam stage">
                 <button class="pill-btn ${state.examFilter === 'ALL' ? 'active' : ''}" data-action="set-exam-filter" data-exam="ALL" type="button">All</button>
@@ -492,55 +540,82 @@ function renderTracker() {
             <div class="toolbar-row" style="justify-content:space-between;">
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                 <div class="pill-group" role="group" aria-label="Filter by status">
-                  <button class="pill-btn ${state.statusFilter === 'ALL' ? 'active' : ''}" data-action="set-status-filter" data-status="ALL" type="button">All Status</button>
+                  <button class="pill-btn ${state.statusFilter === 'ALL' ? 'active' : ''}" data-action="set-status-filter" data-status="ALL" type="button">All</button>
                   <button class="pill-btn ${state.statusFilter === 'PENDING' ? 'active' : ''}" data-action="set-status-filter" data-status="PENDING" type="button">Pending</button>
                   <button class="pill-btn ${state.statusFilter === 'DONE' ? 'active' : ''}" data-action="set-status-filter" data-status="DONE" type="button">Done</button>
                   <button class="pill-btn ${state.statusFilter === 'DUE' ? 'active' : ''}" data-action="set-status-filter" data-status="DUE" type="button">Needs Revision</button>
                 </div>
-                <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-muted);">
+                <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink-muted);">
                   Due after
-                  <select id="rev-threshold-select" class="select" style="width:auto;height:28px;padding:0 8px;font-size:12px;">
+                  <select id="rev-threshold-select" class="select" style="width:auto;height:32px;padding:0 9px;font-size:12.5px;">
                     ${[7, 14, 30, 60].map((d) => `<option value="${d}" ${state.revThresholdDays === d ? 'selected' : ''}>${d} days</option>`).join('')}
                   </select>
                 </label>
               </div>
               <div class="toolbar-summary">
-                <span class="mono">Showing ${visible.length} of ${filtered.length}</span>
+                <span class="mono">${visible.length} of ${filtered.length} topics</span>
+                ${sections.length ? `
+                  <button class="btn btn-ghost btn-sm" data-action="toggle-all-groups" data-collapse="${allGroupsCollapsed ? '0' : '1'}" type="button">
+                    ${allGroupsCollapsed ? 'Expand headings' : 'Collapse headings'}
+                  </button>
+                ` : ''}
                 ${(state.search || state.examFilter !== 'ALL' || state.statusFilter !== 'ALL' || state.selectedSubject !== 'ALL')
-                  ? `<button class="btn btn-ghost btn-sm" data-action="reset-filters" type="button">Reset filters</button>` : ''}
+                  ? `<button class="btn btn-ghost btn-sm" data-action="reset-filters" type="button">Reset</button>` : ''}
               </div>
             </div>
           </div>
 
           ${filtered.length === 0 ? `
             <div class="empty-state">
-              <h3>No microtopics match these filters</h3>
-              <p>Try clearing your search query or switching the exam tag / status filter.</p>
+              <h3>No topics match these filters</h3>
+              <p>Try clearing your search or switching the exam tag or status filter.</p>
               <button class="btn" data-action="reset-filters" type="button">Reset filters</button>
             </div>
-          ` : groups.map((g) => {
-            const st = sectionTotals.get(g.key);
-            const collapsed = state.collapsedSections.has(g.key);
+          ` : sections.map((sec) => {
+            const st = sectionTotals.get(sec.key);
+            const secCollapsed = state.collapsedSections.has(sec.key);
             const allDone = st.done === st.total && st.total > 0;
             return `
-              <section class="section-card ${collapsed ? 'collapsed' : ''}">
-                <div class="section-header" data-action="toggle-section" data-section-key="${esc(g.key)}">
+              <section class="section-card ${secCollapsed ? 'collapsed' : ''}">
+                <div class="section-header" data-action="toggle-section" data-section-key="${esc(sec.key)}">
                   <div class="section-title-group">
                     <span class="section-chevron">${icons.chevron}</span>
                     <div>
-                      <div class="section-title">${esc(g.section)}</div>
-                      ${state.selectedSubject === 'ALL' ? `<div class="section-subj-kicker">${esc(g.subject)}</div>` : ''}
+                      <div class="section-title">${esc(sec.section)}</div>
+                      ${state.selectedSubject === 'ALL' ? `<div class="section-subj-kicker">${esc(sec.subject)}</div>` : ''}
                     </div>
                   </div>
                   <div class="section-right">
                     <span class="section-progress-text">${st.done}/${st.total} (${pct(st.done, st.total)}%)</span>
                     <div class="section-mini-bar"><div class="bar-fill" style="width:${pct(st.done, st.total)}%"></div></div>
-                    <button class="btn btn-sm" data-action="bulk-section-done" data-section-key="${esc(g.key)}" data-mark="${allDone ? '0' : '1'}" type="button" title="${allDone ? 'Unmark section' : 'Mark section done'}">
+                    <button class="btn btn-sm" data-action="bulk-section-done" data-section-key="${esc(sec.key)}" data-mark="${allDone ? '0' : '1'}" type="button">
                       ${allDone ? 'Unmark' : 'Mark all'}
                     </button>
                   </div>
                 </div>
-                ${collapsed ? '' : `<div>${g.items.map(renderTopicRow).join('')}</div>`}
+                ${secCollapsed ? '' : `
+                  <div>
+                    ${sec.groups.map((grp) => {
+                      const gt = groupTotals.get(grp.key);
+                      const grpCollapsed = state.collapsedGroups.has(grp.key);
+                      return `
+                        <div class="topic-group ${grpCollapsed ? 'collapsed' : ''}">
+                          <div class="topic-group-header" data-action="toggle-group" data-group-key="${esc(grp.key)}">
+                            <div class="topic-group-left">
+                              <span class="group-chevron">${icons.chevron}</span>
+                              <span class="topic-group-title">${esc(grp.title)}</span>
+                            </div>
+                            <span class="topic-group-count">${gt.done} / ${gt.total}</span>
+                          </div>
+                          ${grpCollapsed ? '' : grp.subGroups.map((sub, subIdx) => `
+                            ${sub.title ? `<div class="subtopic-header ${subIdx === 0 ? 'subtopic-first' : ''}">${esc(sub.title)}</div>` : ''}
+                            ${sub.items.map(renderTopicRow).join('')}
+                          `).join('')}
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                `}
               </section>
             `;
           }).join('')}
@@ -563,7 +638,7 @@ function renderTopicRow(t) {
   const tag = getExamTag(t);
   const due = isNeedsRevision(t.id);
   const age = daysSince(p.last_visited);
-  const isAdmin = state.user.role === 'admin';
+  const canEditTag = isEffectiveAdmin();
   const noteOpen = state.openNoteIds.has(t.id);
   const isOverridden = Boolean(state.overrides[t.id]);
 
@@ -575,19 +650,18 @@ function renderTopicRow(t) {
         </button>
 
         <div class="topic-body">
-          <div class="topic-meta-line">
-            <span class="topic-id">${esc(t.id)}</span>
-            <span class="topic-breadcrumb">${esc(t.main_topic)}${t.sub_topic ? ` · ${esc(t.sub_topic)}` : ''}</span>
-            ${t.page ? `<span class="topic-id">p.${esc(t.page)}</span>` : ''}
-            ${isOverridden ? `<span class="topic-id" title="Updated by admin">· edited</span>` : ''}
-            ${due ? `<span class="tag-due" title="${age !== null ? `Last visited ${age} days ago` : 'No visit date recorded'}">Due${age !== null ? ` ${age}d` : ''}</span>` : ''}
-          </div>
           <div class="topic-text">${esc(t.topic)}</div>
+          ${(due || (canEditTag && isOverridden)) ? `
+            <div class="topic-status-line">
+              ${due ? `<span class="tag-due" title="${age !== null ? `Last visited ${age} days ago` : 'No visit date recorded'}">Needs revision${age !== null ? ` · ${age}d` : ''}</span>` : ''}
+              ${canEditTag && isOverridden ? `<span class="edited-hint">Tag updated by admin</span>` : ''}
+            </div>
+          ` : ''}
           ${p.notes && !noteOpen ? `<div class="topic-note-preview">${esc(p.notes)}</div>` : ''}
         </div>
 
         <div class="topic-controls">
-          ${isAdmin ? `
+          ${canEditTag ? `
             <select class="tag-admin-select ${tagAdminClass(tag)}" data-action="admin-change-tag" data-id="${esc(t.id)}" title="Admin: change P / M / P+M tag">
               <option value="P" ${tag === 'P' ? 'selected' : ''}>P</option>
               <option value="M" ${tag === 'M' ? 'selected' : ''}>M</option>
@@ -613,9 +687,9 @@ function renderTopicRow(t) {
 
       ${noteOpen ? `
         <div class="note-drawer">
-          <textarea class="textarea" id="note-input-${esc(t.id)}" placeholder="Write a short description, source book/page, PYQ year, or key takeaway…">${esc(p.notes || '')}</textarea>
+          <textarea class="textarea" id="note-input-${esc(t.id)}" placeholder="Write a short note, source reference, PYQ year, or key takeaway…">${esc(p.notes || '')}</textarea>
           <div class="note-drawer-actions">
-            <span style="font-size:11.5px;color:var(--ink-muted);">Saved privately to your account in Cloudflare D1.</span>
+            <span style="font-size:12px;color:var(--ink-muted);">Saved privately to your account.</span>
             <div style="display:flex;gap:6px;">
               <button class="btn btn-sm" data-action="toggle-note" data-id="${esc(t.id)}" type="button">Cancel</button>
               <button class="btn btn-primary btn-sm" data-action="save-note" data-id="${esc(t.id)}" type="button">Save Note</button>
@@ -669,7 +743,7 @@ function renderLeaderboard() {
     <div class="page-head">
       <div>
         <h1>Leaderboard</h1>
-        <p>Core GS % compares everyone on the exact same ${data.totals.coreTotal} microtopics. Phone numbers are never shared.</p>
+        <p>Core GS % compares everyone on the same ${data.totals.coreTotal} topics. Phone numbers are never shared.</p>
       </div>
       <div class="page-actions">
         <button class="btn btn-sm" data-action="refresh-lb" type="button">Refresh</button>
@@ -683,19 +757,19 @@ function renderLeaderboard() {
         <div class="kpi-sub">${selfIdx >= 0 ? `${rows[selfIdx].core_pct}% Core GS` : ''}</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label"><span>Fastest Finisher</span><span>100% Core GS</span></div>
+        <div class="kpi-label"><span>Fastest Finisher</span><span>100% GS</span></div>
         <div class="kpi-value">${data.fastest_finisher ? formatDuration(data.fastest_finisher.completion_hours) : 'Open'}</div>
         <div class="kpi-sub">${data.fastest_finisher ? esc(data.fastest_finisher.name) : 'No one at 100% yet'}</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label"><span>Current Pace Leader</span><span>Topics / day</span></div>
+        <div class="kpi-label"><span>Pace Leader</span><span>Topics / day</span></div>
         <div class="kpi-value">${paceLeader ? paceLeader.pace_per_day : 0}</div>
         <div class="kpi-sub">${paceLeader ? esc(paceLeader.name) : '—'}</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label"><span>Cohort Average</span><span>Core GS</span></div>
+        <div class="kpi-label"><span>Average Progress</span><span>Core GS</span></div>
         <div class="kpi-value">${avgCore}%</div>
-        <div class="kpi-sub">${rows.length} registered aspirant${rows.length === 1 ? '' : 's'}</div>
+        <div class="kpi-sub">${rows.length} aspirant${rows.length === 1 ? '' : 's'}</div>
       </div>
     </section>
 
@@ -741,7 +815,7 @@ function renderLeaderboard() {
                 <div class="lb-bar-top"><strong>${r.core_pct}%</strong><span style="color:var(--ink-muted)">${r.core_done}/${r.core_total}</span></div>
                 <div class="bar"><div class="bar-fill" style="width:${r.core_pct}%"></div></div>
               </td>
-              <td class="mono" style="font-size:12px;">
+              <td class="mono" style="font-size:12.5px;">
                 <div>P: ${r.prelims_pct}%</div>
                 <div style="color:var(--ink-muted);">M: ${r.mains_pct}%</div>
               </td>
@@ -749,13 +823,13 @@ function renderLeaderboard() {
                 <strong>${r.overall_pct}%</strong>
                 <div class="lb-sub">${r.overall_done}/${r.overall_total}</div>
               </td>
-              <td class="mono" style="font-size:12px;">
+              <td class="mono" style="font-size:12.5px;">
                 ${r.completion_hours !== null
                   ? `<strong>${formatDuration(r.completion_hours)}</strong><div class="lb-sub">Completed</div>`
                   : `${r.pace_per_day}/day<div class="lb-sub">Day ${r.days_active}</div>`}
               </td>
               <td class="mono">${r.total_revisions}</td>
-              <td class="mono" style="font-size:12px;color:var(--ink-muted);">${r.last_study_date || '—'}</td>
+              <td class="mono" style="font-size:12.5px;color:var(--ink-muted);">${r.last_study_date || '—'}</td>
             </tr>
           `).join('')}
         </tbody>
@@ -780,16 +854,16 @@ function renderOptionalSelector() {
     <div class="page-head">
       <div>
         <h1>Optional Subject</h1>
-        <p>Every aspirant can select strictly 1 official UPSC Mains Optional Subject (Paper I &amp; Paper II).</p>
+        <p>Select strictly 1 official UPSC Mains Optional Subject (Paper I &amp; Paper II).</p>
       </div>
     </div>
 
     ${current ? `
       <div class="opt-current-banner">
         <div>
-          <div class="opt-card-group">Active Optional (1 of 1)</div>
-          <div style="font-size:18px;font-weight:600;letter-spacing:-0.02em;">${esc(current.name)}</div>
-          <div style="font-size:12.5px;color:var(--ink-muted);margin-top:2px;">${current.topic_count} Paper I &amp; II units tracked · Changing preserves your saved notes if you ever switch back.</div>
+          <div class="opt-card-group">Active Optional</div>
+          <div style="font-family:var(--font-display);font-size:19px;font-weight:600;letter-spacing:-0.02em;">${esc(current.name)}</div>
+          <div style="font-size:13px;color:var(--ink-muted);margin-top:2px;">${current.topic_count} Paper I &amp; II units tracked · Switching keeps your saved notes safe.</div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button class="btn btn-primary btn-sm" data-action="open-my-optional" type="button">Open in Tracker</button>
@@ -822,7 +896,7 @@ function renderOptionalSelector() {
             <div>
               <div class="opt-card-group">${esc(o.group)}</div>
               <h3>${esc(o.name)}</h3>
-              <div class="opt-card-meta mono">${o.topic_count} topics · Paper I &amp; Paper II · Mains</div>
+              <div class="opt-card-meta mono">${o.topic_count} topics · Paper I &amp; Paper II</div>
             </div>
             <div class="opt-card-actions">
               <button class="btn ${selected ? 'btn-primary' : ''} btn-sm" style="flex:1;" data-action="select-optional" data-opt-id="${esc(o.id)}" type="button" ${selected ? 'disabled' : ''}>
@@ -852,25 +926,30 @@ function renderAdmin() {
     <div class="page-head">
       <div>
         <h1>Admin Control Panel</h1>
-        <p>Only admin (${esc(state.user.phone_masked)}) can decide whether each topic is Prelims Only (<span class="mono">P</span>), Mains Only (<span class="mono">M</span>), or Both (<span class="mono">P+M</span>).</p>
+        <p>Manage whether each topic is Prelims Only (P), Mains Only (M), or Both (P+M).</p>
+      </div>
+      <div class="page-actions">
+        <button class="btn btn-sm" data-action="toggle-view-as-user" type="button">
+          ${icons.eye}<span>View as User</span>
+        </button>
       </div>
     </div>
 
     <section class="kpi-grid" style="grid-template-columns:repeat(4,minmax(0,1fr));">
       <div class="kpi-card">
-        <div class="kpi-label"><span>Core GS Tags</span><span>Live</span></div>
+        <div class="kpi-label"><span>Core GS Topics</span><span>Live</span></div>
         <div class="kpi-value">${CORE_ITEMS.length}</div>
         <div class="kpi-sub">P: ${tagCounts.P} · M: ${tagCounts.M} · P+M: ${tagCounts['P+M']}</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label"><span>Live Overrides</span><span>In D1</span></div>
+        <div class="kpi-label"><span>Live Overrides</span><span>Saved</span></div>
         <div class="kpi-value">${overrideCount}</div>
-        <div class="kpi-sub">Changed via admin panel</div>
+        <div class="kpi-sub">Edited from Admin panel</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label"><span>Pre-launch Audit</span><span>Verified</span></div>
+        <div class="kpi-label"><span>Audit Updates</span><span>Verified</span></div>
         <div class="kpi-value">${auditReport.tag_changes_count}</div>
-        <div class="kpi-sub">+${auditReport.duplicate_ids_fixed} IR/IS IDs fixed</div>
+        <div class="kpi-sub">Initial tag review</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-label"><span>Users</span><span>Registered</span></div>
@@ -881,8 +960,8 @@ function renderAdmin() {
 
     <div class="scope-tabs">
       <button class="scope-tab ${state.adminTab === 'editor' ? 'active' : ''}" data-action="admin-tab" data-tab="editor" type="button">Tag Editor</button>
-      <button class="scope-tab ${state.adminTab === 'audit' ? 'active' : ''}" data-action="admin-tab" data-tab="audit" type="button">Verified Audit Report (${auditReport.tag_changes_count})</button>
-      <button class="scope-tab ${state.adminTab === 'changelog' ? 'active' : ''}" data-action="admin-tab" data-tab="changelog" type="button">Live Change Log</button>
+      <button class="scope-tab ${state.adminTab === 'audit' ? 'active' : ''}" data-action="admin-tab" data-tab="audit" type="button">Audit Report (${auditReport.tag_changes_count})</button>
+      <button class="scope-tab ${state.adminTab === 'changelog' ? 'active' : ''}" data-action="admin-tab" data-tab="changelog" type="button">Change Log</button>
       <button class="scope-tab ${state.adminTab === 'users' ? 'active' : ''}" data-action="admin-tab" data-tab="users" type="button">Users &amp; Optionals</button>
     </div>
 
@@ -897,7 +976,7 @@ function renderAdminEditor() {
     const tag = getExamTag(t);
     if (state.adminExamFilter !== 'ALL' && tag !== state.adminExamFilter) return false;
     if (q) {
-      const hay = `${t.id} ${t.subject} ${t.section} ${t.main_topic} ${t.topic}`.toLowerCase();
+      const hay = `${t.subject} ${t.section} ${t.main_topic} ${t.sub_topic || ''} ${t.topic}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -925,7 +1004,7 @@ function renderAdminEditor() {
       <div class="toolbar-row">
         <div class="search-wrap">
           ${icons.search}
-          <input id="admin-search" class="input" type="search" placeholder="Search any microtopic or ID to re-tag…" value="${esc(state.adminSearch)}" />
+          <input id="admin-search" class="input" type="search" placeholder="Search any subject, heading, or microtopic…" value="${esc(state.adminSearch)}" />
         </div>
         <div class="pill-group">
           <button class="pill-btn ${state.adminExamFilter === 'ALL' ? 'active' : ''}" data-action="admin-exam-filter" data-exam="ALL" type="button">All</button>
@@ -933,7 +1012,7 @@ function renderAdminEditor() {
           <button class="pill-btn ${state.adminExamFilter === 'M' ? 'active' : ''}" data-action="admin-exam-filter" data-exam="M" type="button">M</button>
           <button class="pill-btn ${state.adminExamFilter === 'P+M' ? 'active' : ''}" data-action="admin-exam-filter" data-exam="P+M" type="button">P+M</button>
         </div>
-        <span class="mono" style="font-size:12px;color:var(--ink-muted);">${visible.length} / ${filtered.length}</span>
+        <span class="mono" style="font-size:12.5px;color:var(--ink-muted);">${visible.length} / ${filtered.length}</span>
       </div>
     </div>
 
@@ -941,11 +1020,10 @@ function renderAdminEditor() {
       <table class="data-table">
         <thead>
           <tr>
-            <th style="width:36px;"></th>
-            <th>ID</th>
+            <th style="width:38px;"></th>
             <th>Subject &amp; Section</th>
-            <th>Microtopic</th>
-            <th>Current Tag</th>
+            <th>Heading &amp; Microtopic</th>
+            <th>Tag</th>
           </tr>
         </thead>
         <tbody>
@@ -956,16 +1034,15 @@ function renderAdminEditor() {
             return `
               <tr>
                 <td>
-                  <input type="checkbox" ${checked ? 'checked' : ''} data-action="admin-select-row" data-id="${esc(t.id)}" aria-label="Select ${esc(t.id)}" />
+                  <input type="checkbox" ${checked ? 'checked' : ''} data-action="admin-select-row" data-id="${esc(t.id)}" aria-label="Select topic" />
                 </td>
-                <td class="mono" style="font-size:11.5px;white-space:nowrap;">${esc(t.id)}</td>
                 <td>
-                  <div style="font-weight:500;font-size:12.5px;">${esc(t.subject)}</div>
+                  <div style="font-weight:600;font-size:13px;">${esc(t.subject)}</div>
                   <div class="lb-sub">${esc(t.section)}</div>
                 </td>
-                <td style="max-width:460px;">
-                  <div style="font-size:11.5px;color:var(--ink-muted);">${esc(t.main_topic)}</div>
-                  <div style="font-size:13px;">${esc(t.topic)}</div>
+                <td style="max-width:520px;">
+                  <div style="font-size:12px;color:var(--ink-muted);font-weight:500;">${esc(t.main_topic)}${t.sub_topic ? ` › ${esc(t.sub_topic)}` : ''}</div>
+                  <div style="font-size:13.5px;line-height:1.45;">${esc(t.topic)}</div>
                 </td>
                 <td>
                   <select class="tag-admin-select ${tagAdminClass(tag)}" data-action="admin-change-tag" data-id="${esc(t.id)}">
@@ -973,7 +1050,7 @@ function renderAdminEditor() {
                     <option value="M" ${tag === 'M' ? 'selected' : ''}>M</option>
                     <option value="P+M" ${tag === 'P+M' ? 'selected' : ''}>P+M</option>
                   </select>
-                  ${ov ? `<div class="lb-sub mono" style="margin-top:3px;">edited</div>` : ''}
+                  ${ov ? `<div class="lb-sub" style="margin-top:3px;font-size:11px;">edited</div>` : ''}
                 </td>
               </tr>
             `;
@@ -991,35 +1068,35 @@ function renderAdminEditor() {
 
 function renderAdminAudit() {
   return `
-    <div style="margin-bottom:14px;font-size:13px;color:var(--ink-secondary);line-height:1.6;">
-      When importing your uploaded GS Score 2026–27 JSON (<span class="mono">${auditReport.total_reviewed}</span> items), we caught and fixed
-      <strong>23 duplicate IDs</strong> (<span class="mono">INTERN-001..023</span> collided between International Relations and Internal Security — re-keyed to
-      <span class="mono">IR-*</span> and <span class="mono">IS-*</span>) and cross-verified <strong>${auditReport.tag_changes_count} tag upgrades</strong>
-      to match actual UPSC Prelims/Mains overlap. You can adjust any of these live in the Tag Editor.
+    <div style="margin-bottom:14px;font-size:13.5px;color:var(--ink-secondary);line-height:1.6;">
+      During import of your ${esc(EDITION_LABEL)} syllabus (${auditReport.total_reviewed} topics),
+      <strong>${auditReport.tag_changes_count} tags</strong> were updated to reflect actual UPSC Prelims/Mains overlap.
+      You can change any of them anytime in the Tag Editor.
     </div>
     <div class="table-card">
       <table class="data-table">
         <thead>
           <tr>
-            <th>ID</th>
-            <th>Subject</th>
+            <th>Subject &amp; Heading</th>
             <th>Topic</th>
             <th>Change</th>
-            <th>Rationale</th>
+            <th>Reason</th>
           </tr>
         </thead>
         <tbody>
           ${auditReport.tag_changes.map((c) => `
             <tr>
-              <td class="mono" style="font-size:11.5px;white-space:nowrap;">${esc(c.id)}</td>
-              <td style="font-size:12.5px;font-weight:500;">${esc(c.subject)}</td>
-              <td style="max-width:300px;font-size:12.5px;">${esc(c.topic)}</td>
+              <td>
+                <div style="font-weight:600;font-size:13px;">${esc(c.subject)}</div>
+                <div class="lb-sub">${esc(c.main_topic)}</div>
+              </td>
+              <td style="max-width:300px;font-size:13px;">${esc(c.topic)}</td>
               <td style="white-space:nowrap;">
                 <span class="tag ${tagClass(c.old_exam)}">${c.old_exam}</span>
                 <span class="audit-arrow">→</span>
                 <span class="tag ${tagClass(c.new_exam)}">${c.new_exam}</span>
               </td>
-              <td style="font-size:12px;color:var(--ink-secondary);max-width:320px;">${esc(c.reason)}</td>
+              <td style="font-size:12.5px;color:var(--ink-secondary);max-width:320px;">${esc(c.reason)}</td>
             </tr>
           `).join('')}
         </tbody>
@@ -1030,11 +1107,11 @@ function renderAdminAudit() {
 
 function renderAdminChangelog() {
   if (state.adminLoading && !state.adminChangelog) {
-    return `<div class="empty-state"><div class="spinner" style="margin:0 auto 10px;"></div><p>Loading live change log…</p></div>`;
+    return `<div class="empty-state"><div class="spinner" style="margin:0 auto 10px;"></div><p>Loading change log…</p></div>`;
   }
   const log = state.adminChangelog?.audit_log || [];
   if (!log.length) {
-    return `<div class="empty-state"><h3>No live changes yet</h3><p>When you change any topic's tag between P, M, and P+M, it will be recorded here automatically.</p></div>`;
+    return `<div class="empty-state"><h3>No live changes yet</h3><p>Whenever you change a topic between P, M, and P+M, it will appear here.</p></div>`;
   }
   return `
     <div class="table-card">
@@ -1047,18 +1124,18 @@ function renderAdminChangelog() {
             const t = ALL_TOPIC_BY_ID.get(row.topic_id);
             return `
               <tr>
-                <td class="mono" style="font-size:11.5px;white-space:nowrap;">${formatShortDate(row.changed_at)}</td>
+                <td class="mono" style="font-size:12px;white-space:nowrap;">${formatShortDate(row.changed_at)}</td>
                 <td>
-                  <div class="mono" style="font-size:11px;color:var(--ink-muted);">${esc(row.topic_id)}</div>
-                  <div style="font-size:12.5px;">${esc(t ? t.topic.slice(0, 90) : '')}</div>
+                  ${t ? `<div class="lb-sub">${esc(t.subject)} · ${esc(t.main_topic)}</div>` : ''}
+                  <div style="font-size:13px;">${esc(t ? t.topic.slice(0, 100) : '')}</div>
                 </td>
                 <td style="white-space:nowrap;">
                   <span class="tag ${tagClass(row.old_exam)}">${row.old_exam}</span>
                   <span class="audit-arrow">→</span>
                   <span class="tag ${tagClass(row.new_exam)}">${row.new_exam}</span>
                 </td>
-                <td style="font-size:12.5px;">${esc(row.changed_by_name)}</td>
-                <td style="font-size:12px;color:var(--ink-secondary);">${esc(row.reason || '—')}</td>
+                <td style="font-size:13px;">${esc(row.changed_by_name)}</td>
+                <td style="font-size:12.5px;color:var(--ink-secondary);">${esc(row.reason || '—')}</td>
               </tr>
             `;
           }).join('')}
@@ -1076,10 +1153,10 @@ function renderAdminUsers() {
   const breakdown = state.adminStats?.optionals_breakdown || [];
   return `
     ${breakdown.length ? `
-      <div class="section-card" style="padding:14px 16px;margin-bottom:16px;">
-        <div class="subject-panel-title" style="padding:0 0 8px;">Selected Optionals Breakdown</div>
+      <div class="section-card" style="padding:16px 18px;margin-bottom:16px;">
+        <div class="subject-panel-title" style="padding:0 0 10px;">Selected Optionals</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          ${breakdown.map((b) => `<span class="tag tag-m" style="height:26px;font-size:11.5px;">${esc(b.name)}: ${b.count}</span>`).join('')}
+          ${breakdown.map((b) => `<span class="tag tag-m" style="height:28px;font-size:12px;">${esc(b.name)}: ${b.count}</span>`).join('')}
         </div>
       </div>
     ` : ''}
@@ -1092,11 +1169,11 @@ function renderAdminUsers() {
           ${users.map((u) => `
             <tr>
               <td style="font-weight:500;">${esc(u.name)}</td>
-              <td class="mono" style="font-size:12px;">${esc(u.phone_masked)}</td>
+              <td class="mono" style="font-size:12.5px;">${esc(u.phone_masked)}</td>
               <td>${u.role === 'admin' ? '<span class="role-chip">Admin</span>' : '<span class="lb-sub">User</span>'}</td>
-              <td style="font-size:12.5px;">${esc(u.optional_name || '—')}</td>
-              <td class="mono" style="font-size:12px;">${formatShortDate(u.created_at)}</td>
-              <td class="mono" style="font-size:12px;color:var(--ink-muted);">${formatShortDate(u.last_active_at)}</td>
+              <td style="font-size:13px;">${esc(u.optional_name || '—')}</td>
+              <td class="mono" style="font-size:12.5px;">${formatShortDate(u.created_at)}</td>
+              <td class="mono" style="font-size:12.5px;color:var(--ink-muted);">${formatShortDate(u.last_active_at)}</td>
             </tr>
           `).join('')}
         </tbody>
@@ -1249,7 +1326,7 @@ async function adminSetSingleTag(topicId, newExam) {
       updated_at: res.updated_at,
     };
     state.adminChangelog = null;
-    toast(`${topicId} set to ${newExam}`);
+    toast(`Topic tag updated to ${newExam}`);
   } catch (e) {
     if (prevOv) state.overrides[topicId] = prevOv;
     else delete state.overrides[topicId];
@@ -1271,6 +1348,17 @@ document.addEventListener('click', async (ev) => {
     return;
   }
 
+  if (action === 'toggle-view-as-user') {
+    if (!isRealAdmin()) return;
+    state.viewAsUser = !state.viewAsUser;
+    if (state.viewAsUser && state.view === 'admin') {
+      state.view = 'tracker';
+    }
+    toast(state.viewAsUser ? 'Switched to User View' : 'Switched to Admin View');
+    render();
+    return;
+  }
+
   if (action === 'auth-mode') {
     state.authMode = el.dataset.mode;
     state.authError = '';
@@ -1284,12 +1372,14 @@ document.addEventListener('click', async (ev) => {
     state.progress = {};
     state.lbData = null;
     state.view = 'tracker';
+    state.viewAsUser = false;
     render();
     return;
   }
 
   if (action === 'nav') {
     const view = el.dataset.view;
+    if (view === 'admin' && !isEffectiveAdmin()) return;
     state.view = view;
     if (view === 'leaderboard' && !state.lbData) fetchLeaderboard();
     else if (view === 'admin' && !state.adminStats) fetchAdminData('users');
@@ -1301,14 +1391,14 @@ document.addEventListener('click', async (ev) => {
   if (action === 'set-scope') {
     state.scope = el.dataset.scope;
     state.selectedSubject = 'ALL';
-    state.renderLimit = 120;
+    state.renderLimit = 180;
     render();
     return;
   }
 
   if (action === 'select-subject') {
     state.selectedSubject = el.dataset.subject;
-    state.renderLimit = 120;
+    state.renderLimit = 180;
     state.mobileSubjectsOpen = false;
     render();
     return;
@@ -1322,7 +1412,7 @@ document.addEventListener('click', async (ev) => {
 
   if (action === 'set-exam-filter') {
     state.examFilter = el.dataset.exam;
-    state.renderLimit = 120;
+    state.renderLimit = 180;
     render();
     return;
   }
@@ -1331,21 +1421,21 @@ document.addEventListener('click', async (ev) => {
     state.scope = 'core';
     state.selectedSubject = 'ALL';
     state.examFilter = el.dataset.exam;
-    state.renderLimit = 120;
+    state.renderLimit = 180;
     render();
     return;
   }
 
   if (action === 'quick-due') {
     state.statusFilter = 'DUE';
-    state.renderLimit = 120;
+    state.renderLimit = 180;
     render();
     return;
   }
 
   if (action === 'set-status-filter') {
     state.statusFilter = el.dataset.status;
-    state.renderLimit = 120;
+    state.renderLimit = 180;
     render();
     return;
   }
@@ -1355,13 +1445,13 @@ document.addEventListener('click', async (ev) => {
     state.examFilter = 'ALL';
     state.statusFilter = 'ALL';
     state.selectedSubject = 'ALL';
-    state.renderLimit = 120;
+    state.renderLimit = 180;
     render();
     return;
   }
 
   if (action === 'load-more') {
-    state.renderLimit += 120;
+    state.renderLimit += 180;
     render();
     return;
   }
@@ -1371,6 +1461,27 @@ document.addEventListener('click', async (ev) => {
     const key = el.dataset.sectionKey;
     if (state.collapsedSections.has(key)) state.collapsedSections.delete(key);
     else state.collapsedSections.add(key);
+    render();
+    return;
+  }
+
+  if (action === 'toggle-group') {
+    const key = el.dataset.groupKey;
+    if (state.collapsedGroups.has(key)) state.collapsedGroups.delete(key);
+    else state.collapsedGroups.add(key);
+    render();
+    return;
+  }
+
+  if (action === 'toggle-all-groups') {
+    const collapse = el.dataset.collapse === '1';
+    if (!collapse) {
+      state.collapsedGroups.clear();
+    } else {
+      for (const t of getFilteredTrackerItems()) {
+        state.collapsedGroups.add(`${t.subject}|||${t.section}|||${t.main_topic}`);
+      }
+    }
     render();
     return;
   }
@@ -1568,7 +1679,7 @@ document.addEventListener('click', async (ev) => {
   }
 });
 
-// Change events (dates, admin selects, checkboxes, revision threshold)
+// Change events
 document.addEventListener('change', async (ev) => {
   const el = ev.target;
   if (el.id === 'rev-threshold-select') {
@@ -1595,13 +1706,13 @@ document.addEventListener('change', async (ev) => {
   }
 });
 
-// Debounced live search inputs
+// Debounced search inputs
 let searchTimer = null;
 document.addEventListener('input', (ev) => {
   const el = ev.target;
   if (el.id === 'tracker-search') {
     state.search = el.value;
-    state.renderLimit = 120;
+    state.renderLimit = 180;
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => {
       const pos = el.selectionStart;
@@ -1649,6 +1760,8 @@ document.addEventListener('submit', async (ev) => {
   const password = String(fd.get('password') || '');
   const name = String(fd.get('name') || '').trim();
 
+  state.authPhoneDraft = phone;
+  if (state.authMode === 'register') state.authNameDraft = name;
   state.authBusy = true;
   state.authError = '';
   render();
@@ -1659,6 +1772,8 @@ document.addEventListener('submit', async (ev) => {
     } else {
       await api.login({ phone, password });
     }
+    state.authNameDraft = '';
+    state.authPhoneDraft = '';
     await loadBootstrap();
     toast(state.authMode === 'register' ? 'Account created. Welcome!' : 'Signed in.');
   } catch (e) {
