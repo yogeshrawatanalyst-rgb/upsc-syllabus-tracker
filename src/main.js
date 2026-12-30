@@ -1,0 +1,1682 @@
+import './styles/main.css';
+import coreData from './data/core_syllabus.json';
+import mainsExtraData from './data/mains_extra.json';
+import optionalsData from './data/optionals.json';
+import auditReport from './data/tag_audit_report.json';
+import { api } from './lib/api.js';
+import { icons } from './lib/icons.js';
+import {
+  esc,
+  todayISO,
+  daysSince,
+  pct,
+  formatDuration,
+  formatShortDate,
+  tagClass,
+  tagAdminClass,
+  toast,
+} from './lib/utils.js';
+
+// Pre-indexed static syllabus lookups
+const CORE_ITEMS = coreData.items;
+const MAINS_EXTRA_ITEMS = mainsExtraData.items;
+const OPTIONAL_SUBJECTS = optionalsData.subjects;
+const OPTIONAL_ITEMS_BY_ID = new Map();
+for (const it of optionalsData.items) {
+  if (!OPTIONAL_ITEMS_BY_ID.has(it.optional_id)) OPTIONAL_ITEMS_BY_ID.set(it.optional_id, []);
+  OPTIONAL_ITEMS_BY_ID.get(it.optional_id).push(it);
+}
+const ALL_TOPIC_BY_ID = new Map();
+for (const it of [...CORE_ITEMS, ...MAINS_EXTRA_ITEMS, ...optionalsData.items]) {
+  ALL_TOPIC_BY_ID.set(it.id, it);
+}
+const OPTIONAL_BY_ID = new Map(OPTIONAL_SUBJECTS.map((o) => [o.id, o]));
+const CORE_SUBJECT_ORDER = coreData.subjects.map((s) => s.subject);
+const MAINS_EXTRA_ORDER = [...new Set(MAINS_EXTRA_ITEMS.map((i) => i.subject))];
+
+// App State
+const state = {
+  loading: true,
+  user: null,
+  overrides: {}, // topicId -> { exam, updated_by_name, reason, updated_at }
+  progress: {}, // topicId -> { done, revisions, last_visited, notes, updated_at }
+  auditCount: 0,
+
+  view: 'tracker', // 'tracker' | 'leaderboard' | 'optional' | 'admin'
+  authMode: 'login', // 'login' | 'register'
+  authError: '',
+  authBusy: false,
+  authNameDraft: '',
+  authPhoneDraft: '',
+
+  // Tracker filters
+  scope: 'core', // 'all' | 'core' | 'mains_extra' | 'optional'
+  selectedSubject: 'ALL',
+  examFilter: 'ALL', // 'ALL' | 'P' | 'M' | 'P+M'
+  statusFilter: 'ALL', // 'ALL' | 'PENDING' | 'DONE' | 'DUE'
+  search: '',
+  revThresholdDays: parseInt(localStorage.getItem('upsc-rev-days') || '14', 10) || 14,
+  renderLimit: 120,
+  collapsedSections: new Set(),
+  openNoteIds: new Set(),
+  mobileSubjectsOpen: false,
+
+  // Leaderboard
+  lbData: null,
+  lbLoading: false,
+  lbSort: 'core_pct', // 'core_pct' | 'overall_pct' | 'prelims_pct' | 'mains_pct' | 'speed' | 'revisions'
+
+  // Optional selector
+  optSearch: '',
+  optGroup: 'ALL',
+  optPreviewId: null,
+
+  // Admin
+  adminTab: 'editor', // 'editor' | 'audit' | 'changelog' | 'users'
+  adminSearch: '',
+  adminExamFilter: 'ALL',
+  adminScope: 'core',
+  adminSelectedIds: new Set(),
+  adminLimit: 80,
+  adminStats: null,
+  adminChangelog: null,
+  adminLoading: false,
+};
+
+function getTheme() {
+  return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+}
+
+function toggleTheme() {
+  const next = getTheme() === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', next);
+  localStorage.setItem('upsc-theme', next);
+  const btn = document.getElementById('theme-toggle-btn');
+  if (btn) btn.innerHTML = next === 'dark' ? icons.sun : icons.moon;
+}
+
+function getExamTag(topic) {
+  return state.overrides[topic.id]?.exam || topic.exam;
+}
+
+function getProg(topicId) {
+  return state.progress[topicId] || { done: false, revisions: 0, last_visited: '', notes: '' };
+}
+
+function isNeedsRevision(topicId) {
+  const p = getProg(topicId);
+  if (!p.done) return false;
+  if (!p.last_visited) return true;
+  const age = daysSince(p.last_visited);
+  return age !== null && age >= state.revThresholdDays;
+}
+
+function getUserOptionalItems() {
+  if (!state.user?.optional_subject_id) return [];
+  return OPTIONAL_ITEMS_BY_ID.get(state.user.optional_subject_id) || [];
+}
+
+function getActiveScopeTopics() {
+  const optItems = getUserOptionalItems();
+  if (state.scope === 'core') return CORE_ITEMS;
+  if (state.scope === 'mains_extra') return MAINS_EXTRA_ITEMS;
+  if (state.scope === 'optional') return optItems;
+  return [...CORE_ITEMS, ...MAINS_EXTRA_ITEMS, ...optItems];
+}
+
+function computeStats() {
+  const optItems = getUserOptionalItems();
+  const allActive = [...CORE_ITEMS, ...MAINS_EXTRA_ITEMS, ...optItems];
+
+  const countSet = (items) => {
+    let done = 0;
+    let revSum = 0;
+    let due = 0;
+    const byTag = { P: { total: 0, done: 0 }, M: { total: 0, done: 0 }, 'P+M': { total: 0, done: 0 } };
+    for (const t of items) {
+      const tag = getExamTag(t);
+      const p = getProg(t.id);
+      byTag[tag].total++;
+      if (p.done) {
+        done++;
+        byTag[tag].done++;
+        if (isNeedsRevision(t.id)) due++;
+      }
+      revSum += p.revisions || 0;
+    }
+    return { total: items.length, done, revSum, due, byTag };
+  };
+
+  const overall = countSet(allActive);
+  const core = countSet(CORE_ITEMS);
+  const mainsExtra = countSet(MAINS_EXTRA_ITEMS);
+  const opt = countSet(optItems);
+
+  const prelimsTotal = core.byTag.P.total + core.byTag['P+M'].total;
+  const prelimsDone = core.byTag.P.done + core.byTag['P+M'].done;
+  const mainsTotal = core.byTag.M.total + core.byTag['P+M'].total + mainsExtra.total + opt.total;
+  const mainsDone = core.byTag.M.done + core.byTag['P+M'].done + mainsExtra.done + opt.done;
+
+  return { overall, core, mainsExtra, opt, prelimsTotal, prelimsDone, mainsTotal, mainsDone };
+}
+
+function getFilteredTrackerItems() {
+  const base = getActiveScopeTopics();
+  const q = state.search.trim().toLowerCase();
+  return base.filter((t) => {
+    if (state.selectedSubject !== 'ALL' && t.subject !== state.selectedSubject) return false;
+    const tag = getExamTag(t);
+    if (state.examFilter !== 'ALL' && tag !== state.examFilter) return false;
+    const p = getProg(t.id);
+    if (state.statusFilter === 'DONE' && !p.done) return false;
+    if (state.statusFilter === 'PENDING' && p.done) return false;
+    if (state.statusFilter === 'DUE' && !isNeedsRevision(t.id)) return false;
+    if (q) {
+      const hay = `${t.id} ${t.subject} ${t.section} ${t.main_topic} ${t.sub_topic || ''} ${t.topic} ${p.notes || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+// =========================================================================
+// Rendering
+// =========================================================================
+function render() {
+  const app = document.getElementById('app');
+  if (state.loading) {
+    app.innerHTML = `<div class="loading-screen"><div class="spinner"></div><span>Loading UPSC Syllabus Tracker…</span></div>`;
+    return;
+  }
+  if (!state.user) {
+    app.innerHTML = renderAuth();
+    return;
+  }
+
+  let bodyHtml = '';
+  if (state.view === 'tracker') bodyHtml = renderTracker();
+  else if (state.view === 'leaderboard') bodyHtml = renderLeaderboard();
+  else if (state.view === 'optional') bodyHtml = renderOptionalSelector();
+  else if (state.view === 'admin' && state.user.role === 'admin') bodyHtml = renderAdmin();
+  else bodyHtml = renderTracker();
+
+  app.innerHTML = `
+    <div class="app-shell">
+      ${renderTopbar()}
+      <main class="main-container">${bodyHtml}</main>
+    </div>
+  `;
+  renderModal();
+}
+
+function renderTopbar() {
+  const isAdmin = state.user.role === 'admin';
+  const themeIcon = getTheme() === 'dark' ? icons.sun : icons.moon;
+  return `
+    <header class="topbar">
+      <div class="topbar-left">
+        <button class="topbar-brand" data-action="nav" data-view="tracker" type="button">
+          <span class="brand-mark">${icons.logo}</span>
+          <span>UPSC Tracker</span>
+        </button>
+        <nav class="topnav" aria-label="Main navigation">
+          <button class="nav-btn ${state.view === 'tracker' ? 'active' : ''}" data-action="nav" data-view="tracker" type="button">
+            ${icons.list}<span>Syllabus</span>
+          </button>
+          <button class="nav-btn ${state.view === 'leaderboard' ? 'active' : ''}" data-action="nav" data-view="leaderboard" type="button">
+            ${icons.trophy}<span>Leaderboard</span>
+          </button>
+          <button class="nav-btn ${state.view === 'optional' ? 'active' : ''}" data-action="nav" data-view="optional" type="button">
+            ${icons.book}<span>Optional</span>
+          </button>
+          ${isAdmin ? `
+          <button class="nav-btn ${state.view === 'admin' ? 'active' : ''}" data-action="nav" data-view="admin" type="button">
+            ${icons.shield}<span>Admin</span>
+          </button>` : ''}
+        </nav>
+      </div>
+      <div class="topbar-right">
+        <div class="user-pill" title="Signed in as ${esc(state.user.name)} (${esc(state.user.phone_masked)})">
+          <span class="user-pill-name">${esc(state.user.name)}</span>
+          ${isAdmin ? '<span class="role-chip">Admin</span>' : ''}
+        </div>
+        <button id="theme-toggle-btn" class="btn btn-icon btn-sm" data-action="toggle-theme" type="button" title="Toggle light / dark theme" aria-label="Toggle theme">
+          ${themeIcon}
+        </button>
+        <button class="btn btn-icon btn-sm" data-action="logout" type="button" title="Sign out" aria-label="Sign out">
+          ${icons.logout}
+        </button>
+      </div>
+    </header>
+  `;
+}
+
+function renderAuth() {
+  const themeIcon = getTheme() === 'dark' ? icons.sun : icons.moon;
+  const isLogin = state.authMode === 'login';
+  return `
+    <div class="auth-shell">
+      <section class="auth-hero">
+        <div class="auth-brand">
+          <span class="brand-mark">${icons.logo}</span>
+          <span>UPSC Syllabus Tracker</span>
+        </div>
+        <div class="auth-hero-copy">
+          <h1>Every microtopic.<br/>Measured with clarity.</h1>
+          <p>
+            Track your entire UPSC Civil Services journey across Prelims, Mains, Essay, Qualifying Papers,
+            and your chosen Optional Subject — synced across devices with a live aspirant leaderboard.
+          </p>
+          <div class="auth-stats">
+            <div class="auth-stat">
+              <strong>${CORE_ITEMS.length.toLocaleString()}</strong>
+              <span>GS Microtopics</span>
+            </div>
+            <div class="auth-stat">
+              <strong>${OPTIONAL_SUBJECTS.length}</strong>
+              <span>Official Optionals</span>
+            </div>
+            <div class="auth-stat">
+              <strong>P · M · P+M</strong>
+              <span>Verified Tags</span>
+            </div>
+          </div>
+        </div>
+        <div class="auth-hero-foot">
+          <span>GS Score 2026–27 Microtopics + Official UPSC Mains Syllabus</span>
+          <span>Cloudflare Workers + D1</span>
+        </div>
+      </section>
+
+      <section class="auth-pane">
+        <div class="auth-theme-pos">
+          <button id="theme-toggle-btn" class="btn btn-icon btn-sm" data-action="toggle-theme" type="button" aria-label="Toggle theme">
+            ${themeIcon}
+          </button>
+        </div>
+        <div class="auth-card">
+          <h2>${isLogin ? 'Welcome back' : 'Create your account'}</h2>
+          <p class="auth-sub">${isLogin ? 'Sign in with your phone number and password.' : 'Use your name, 10-digit mobile number, and a password.'}</p>
+
+          <div class="seg-tabs" role="tablist">
+            <button class="seg-tab ${isLogin ? 'active' : ''}" data-action="auth-mode" data-mode="login" type="button" role="tab">Sign In</button>
+            <button class="seg-tab ${!isLogin ? 'active' : ''}" data-action="auth-mode" data-mode="register" type="button" role="tab">Create Account</button>
+          </div>
+
+          <form id="auth-form" class="form-stack" novalidate>
+            ${!isLogin ? `
+              <div>
+                <label class="field-label" for="auth-name">Full Name</label>
+                <input id="auth-name" class="input" name="name" type="text" placeholder="e.g. Aarav Sharma" autocomplete="name" value="${esc(state.authNameDraft)}" required />
+              </div>
+            ` : ''}
+            <div>
+              <label class="field-label" for="auth-phone">Mobile Number (10 digits)</label>
+              <input id="auth-phone" class="input mono" name="phone" type="tel" inputmode="numeric" placeholder="9876543210" autocomplete="tel" value="${esc(state.authPhoneDraft)}" required />
+            </div>
+            <div>
+              <label class="field-label" for="auth-password">Password</label>
+              <input id="auth-password" class="input" name="password" type="password" placeholder="${isLogin ? 'Enter password' : 'Minimum 6 characters'}" autocomplete="${isLogin ? 'current-password' : 'new-password'}" required />
+            </div>
+            ${state.authError ? `<div class="form-error" role="alert">${esc(state.authError)}</div>` : ''}
+            <button class="btn btn-primary" type="submit" ${state.authBusy ? 'disabled' : ''}>
+              ${state.authBusy ? 'Please wait…' : (isLogin ? 'Sign In' : 'Create Account & Start')}
+            </button>
+          </form>
+
+          <p class="auth-hint">
+            Your phone number is used strictly for login and never shown on the leaderboard.
+            Only the administrator can edit <span class="mono">P</span>, <span class="mono">M</span>, and <span class="mono">P+M</span> topic tags.
+          </p>
+        </div>
+      </section>
+    </div>
+  `;
+}
+
+function renderTracker() {
+  const stats = computeStats();
+  const filtered = getFilteredTrackerItems();
+  const optSubj = state.user.optional_subject_id ? OPTIONAL_BY_ID.get(state.user.optional_subject_id) : null;
+  const scopeTopics = getActiveScopeTopics();
+
+  // Group counts for subject sidebar
+  const subjStats = new Map();
+  for (const t of scopeTopics) {
+    const entry = subjStats.get(t.subject) || { total: 0, done: 0 };
+    entry.total++;
+    if (getProg(t.id).done) entry.done++;
+    subjStats.set(t.subject, entry);
+  }
+  const orderedSubjects = [];
+  if (state.scope === 'core' || state.scope === 'all') {
+    for (const s of CORE_SUBJECT_ORDER) if (subjStats.has(s)) orderedSubjects.push(s);
+  }
+  if (state.scope === 'mains_extra' || state.scope === 'all') {
+    for (const s of MAINS_EXTRA_ORDER) if (subjStats.has(s)) orderedSubjects.push(s);
+  }
+  for (const s of subjStats.keys()) if (!orderedSubjects.includes(s)) orderedSubjects.push(s);
+
+  const visible = filtered.slice(0, state.renderLimit);
+
+  // Group visible items by (subject, section)
+  const groups = [];
+  const gMap = new Map();
+  for (const t of visible) {
+    const key = `${t.subject}|||${t.section}`;
+    if (!gMap.has(key)) {
+      const g = { key, subject: t.subject, section: t.section, items: [] };
+      gMap.set(key, g);
+      groups.push(g);
+    }
+    gMap.get(key).items.push(t);
+  }
+
+  // Exact counts for current section totals
+  const sectionTotals = new Map();
+  for (const t of filtered) {
+    const key = `${t.subject}|||${t.section}`;
+    const s = sectionTotals.get(key) || { total: 0, done: 0, ids: [] };
+    s.total++;
+    if (getProg(t.id).done) s.done++;
+    s.ids.push(t.id);
+    sectionTotals.set(key, s);
+  }
+
+  return `
+    <div class="page-head">
+      <div>
+        <h1>Syllabus Tracker</h1>
+        <p>${esc(coreData.source)} · ${optSubj ? `Optional: ${esc(optSubj.name)}` : 'No optional selected yet'}</p>
+      </div>
+      <div class="page-actions">
+        <a class="btn btn-sm" href="/api/export?format=csv" download>${icons.download}<span>Export CSV</span></a>
+        <a class="btn btn-sm" href="/api/export?format=json" download>${icons.download}<span>Export JSON</span></a>
+      </div>
+    </div>
+
+    <section class="kpi-grid" aria-label="Progress summary">
+      <div class="kpi-card">
+        <div class="kpi-label"><span>Overall</span><span>${pct(stats.overall.done, stats.overall.total)}%</span></div>
+        <div class="kpi-value">${stats.overall.done}<span style="font-size:13px;color:var(--ink-muted);font-weight:400"> / ${stats.overall.total}</span></div>
+        <div class="bar"><div class="bar-fill" style="width:${pct(stats.overall.done, stats.overall.total)}%"></div></div>
+      </div>
+      <button class="kpi-card clickable" data-action="quick-exam" data-exam="P" type="button">
+        <div class="kpi-label"><span>Prelims Total</span><span>P + P+M</span></div>
+        <div class="kpi-value">${pct(stats.prelimsDone, stats.prelimsTotal)}%</div>
+        <div class="kpi-sub">${stats.prelimsDone} / ${stats.prelimsTotal} done</div>
+        <div class="bar"><div class="bar-fill" style="width:${pct(stats.prelimsDone, stats.prelimsTotal)}%"></div></div>
+      </button>
+      <button class="kpi-card clickable" data-action="quick-exam" data-exam="M" type="button">
+        <div class="kpi-label"><span>Mains Total</span><span>M + P+M</span></div>
+        <div class="kpi-value">${pct(stats.mainsDone, stats.mainsTotal)}%</div>
+        <div class="kpi-sub">${stats.mainsDone} / ${stats.mainsTotal} done</div>
+        <div class="bar"><div class="bar-fill" style="width:${pct(stats.mainsDone, stats.mainsTotal)}%"></div></div>
+      </button>
+      <div class="kpi-card">
+        <div class="kpi-label"><span>Revisions Logged</span><span>Total</span></div>
+        <div class="kpi-value">${stats.overall.revSum}</div>
+        <div class="kpi-sub">P: ${stats.core.byTag.P.done}/${stats.core.byTag.P.total} · M: ${stats.core.byTag.M.done}/${stats.core.byTag.M.total} · P+M: ${stats.core.byTag['P+M'].done}/${stats.core.byTag['P+M'].total}</div>
+      </div>
+      <button class="kpi-card clickable" data-action="quick-due" type="button">
+        <div class="kpi-label"><span>Needs Revision</span><span>&ge;${state.revThresholdDays}d old</span></div>
+        <div class="kpi-value">${stats.overall.due}</div>
+        <div class="kpi-sub">Click to filter overdue</div>
+      </button>
+    </section>
+
+    <div class="scope-tabs" role="tablist" aria-label="Syllabus scope">
+      <button class="scope-tab ${state.scope === 'core' ? 'active' : ''}" data-action="set-scope" data-scope="core" type="button">
+        Core GS <span class="count">${CORE_ITEMS.length}</span>
+      </button>
+      <button class="scope-tab ${state.scope === 'mains_extra' ? 'active' : ''}" data-action="set-scope" data-scope="mains_extra" type="button">
+        Essay &amp; Qualifying <span class="count">${MAINS_EXTRA_ITEMS.length}</span>
+      </button>
+      <button class="scope-tab ${state.scope === 'optional' ? 'active' : ''}" data-action="set-scope" data-scope="optional" type="button">
+        ${optSubj ? esc(optSubj.name) : 'My Optional'} <span class="count">${optSubj ? optSubj.topic_count : 'Pick 1'}</span>
+      </button>
+      <button class="scope-tab ${state.scope === 'all' ? 'active' : ''}" data-action="set-scope" data-scope="all" type="button">
+        All Syllabus <span class="count">${stats.overall.total}</span>
+      </button>
+    </div>
+
+    ${state.scope === 'optional' && !optSubj ? `
+      <div class="empty-state">
+        <h3>Choose your Optional Subject (1 of 48)</h3>
+        <p>Select your UPSC Mains Optional Subject to unlock its official Paper I &amp; Paper II syllabus tracker.</p>
+        <button class="btn btn-primary" data-action="nav" data-view="optional" type="button">Browse All 48 Optionals</button>
+      </div>
+    ` : `
+      <div class="tracker-layout">
+        <aside class="subject-panel ${state.mobileSubjectsOpen ? 'open' : ''}" aria-label="Subjects">
+          <div class="subject-panel-title">Subjects (${orderedSubjects.length})</div>
+          <button class="subject-item ${state.selectedSubject === 'ALL' ? 'active' : ''}" data-action="select-subject" data-subject="ALL" type="button">
+            <div class="subject-item-top">
+              <span class="subject-item-name">All Subjects</span>
+              <span class="subject-item-meta">${scopeTopics.filter((t) => getProg(t.id).done).length}/${scopeTopics.length}</span>
+            </div>
+            <div class="bar"><div class="bar-fill" style="width:${pct(scopeTopics.filter((t) => getProg(t.id).done).length, scopeTopics.length)}%"></div></div>
+          </button>
+          <div class="subject-divider"></div>
+          ${orderedSubjects.map((name) => {
+            const s = subjStats.get(name);
+            return `
+              <button class="subject-item ${state.selectedSubject === name ? 'active' : ''}" data-action="select-subject" data-subject="${esc(name)}" type="button">
+                <div class="subject-item-top">
+                  <span class="subject-item-name" title="${esc(name)}">${esc(name)}</span>
+                  <span class="subject-item-meta">${s.done}/${s.total}</span>
+                </div>
+                <div class="bar"><div class="bar-fill" style="width:${pct(s.done, s.total)}%"></div></div>
+              </button>
+            `;
+          }).join('')}
+        </aside>
+
+        <div>
+          <div class="toolbar">
+            <div class="toolbar-row">
+              <button class="btn btn-sm mobile-subjects-toggle" data-action="toggle-mobile-subjects" type="button">
+                ${icons.filter}<span>Subjects</span>
+              </button>
+              <div class="search-wrap">
+                ${icons.search}
+                <input id="tracker-search" class="input" type="search" placeholder="Search microtopic, subtopic, note, or ID…" value="${esc(state.search)}" />
+              </div>
+              <div class="pill-group" role="group" aria-label="Filter by exam stage">
+                <button class="pill-btn ${state.examFilter === 'ALL' ? 'active' : ''}" data-action="set-exam-filter" data-exam="ALL" type="button">All</button>
+                <button class="pill-btn ${state.examFilter === 'P' ? 'active' : ''}" data-action="set-exam-filter" data-exam="P" type="button" title="Prelims Only">P</button>
+                <button class="pill-btn ${state.examFilter === 'M' ? 'active' : ''}" data-action="set-exam-filter" data-exam="M" type="button" title="Mains Only">M</button>
+                <button class="pill-btn ${state.examFilter === 'P+M' ? 'active' : ''}" data-action="set-exam-filter" data-exam="P+M" type="button" title="Both Prelims & Mains">P+M</button>
+              </div>
+            </div>
+            <div class="toolbar-row" style="justify-content:space-between;">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <div class="pill-group" role="group" aria-label="Filter by status">
+                  <button class="pill-btn ${state.statusFilter === 'ALL' ? 'active' : ''}" data-action="set-status-filter" data-status="ALL" type="button">All Status</button>
+                  <button class="pill-btn ${state.statusFilter === 'PENDING' ? 'active' : ''}" data-action="set-status-filter" data-status="PENDING" type="button">Pending</button>
+                  <button class="pill-btn ${state.statusFilter === 'DONE' ? 'active' : ''}" data-action="set-status-filter" data-status="DONE" type="button">Done</button>
+                  <button class="pill-btn ${state.statusFilter === 'DUE' ? 'active' : ''}" data-action="set-status-filter" data-status="DUE" type="button">Needs Revision</button>
+                </div>
+                <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-muted);">
+                  Due after
+                  <select id="rev-threshold-select" class="select" style="width:auto;height:28px;padding:0 8px;font-size:12px;">
+                    ${[7, 14, 30, 60].map((d) => `<option value="${d}" ${state.revThresholdDays === d ? 'selected' : ''}>${d} days</option>`).join('')}
+                  </select>
+                </label>
+              </div>
+              <div class="toolbar-summary">
+                <span class="mono">Showing ${visible.length} of ${filtered.length}</span>
+                ${(state.search || state.examFilter !== 'ALL' || state.statusFilter !== 'ALL' || state.selectedSubject !== 'ALL')
+                  ? `<button class="btn btn-ghost btn-sm" data-action="reset-filters" type="button">Reset filters</button>` : ''}
+              </div>
+            </div>
+          </div>
+
+          ${filtered.length === 0 ? `
+            <div class="empty-state">
+              <h3>No microtopics match these filters</h3>
+              <p>Try clearing your search query or switching the exam tag / status filter.</p>
+              <button class="btn" data-action="reset-filters" type="button">Reset filters</button>
+            </div>
+          ` : groups.map((g) => {
+            const st = sectionTotals.get(g.key);
+            const collapsed = state.collapsedSections.has(g.key);
+            const allDone = st.done === st.total && st.total > 0;
+            return `
+              <section class="section-card ${collapsed ? 'collapsed' : ''}">
+                <div class="section-header" data-action="toggle-section" data-section-key="${esc(g.key)}">
+                  <div class="section-title-group">
+                    <span class="section-chevron">${icons.chevron}</span>
+                    <div>
+                      <div class="section-title">${esc(g.section)}</div>
+                      ${state.selectedSubject === 'ALL' ? `<div class="section-subj-kicker">${esc(g.subject)}</div>` : ''}
+                    </div>
+                  </div>
+                  <div class="section-right">
+                    <span class="section-progress-text">${st.done}/${st.total} (${pct(st.done, st.total)}%)</span>
+                    <div class="section-mini-bar"><div class="bar-fill" style="width:${pct(st.done, st.total)}%"></div></div>
+                    <button class="btn btn-sm" data-action="bulk-section-done" data-section-key="${esc(g.key)}" data-mark="${allDone ? '0' : '1'}" type="button" title="${allDone ? 'Unmark section' : 'Mark section done'}">
+                      ${allDone ? 'Unmark' : 'Mark all'}
+                    </button>
+                  </div>
+                </div>
+                ${collapsed ? '' : `<div>${g.items.map(renderTopicRow).join('')}</div>`}
+              </section>
+            `;
+          }).join('')}
+
+          ${filtered.length > visible.length ? `
+            <div class="load-more-wrap">
+              <button class="btn" data-action="load-more" type="button">
+                Show more (${filtered.length - visible.length} remaining)
+              </button>
+            </div>
+          ` : ''}
+        </div>
+      </div>
+    `}
+  `;
+}
+
+function renderTopicRow(t) {
+  const p = getProg(t.id);
+  const tag = getExamTag(t);
+  const due = isNeedsRevision(t.id);
+  const age = daysSince(p.last_visited);
+  const isAdmin = state.user.role === 'admin';
+  const noteOpen = state.openNoteIds.has(t.id);
+  const isOverridden = Boolean(state.overrides[t.id]);
+
+  return `
+    <article class="topic-row ${p.done ? 'is-done' : ''}" data-topic-id="${esc(t.id)}">
+      <div class="topic-main">
+        <button class="checkbox-btn ${p.done ? 'checked' : ''}" data-action="toggle-done" data-id="${esc(t.id)}" type="button" aria-label="Mark ${esc(t.topic)} as ${p.done ? 'incomplete' : 'complete'}">
+          ${p.done ? icons.check : ''}
+        </button>
+
+        <div class="topic-body">
+          <div class="topic-meta-line">
+            <span class="topic-id">${esc(t.id)}</span>
+            <span class="topic-breadcrumb">${esc(t.main_topic)}${t.sub_topic ? ` · ${esc(t.sub_topic)}` : ''}</span>
+            ${t.page ? `<span class="topic-id">p.${esc(t.page)}</span>` : ''}
+            ${isOverridden ? `<span class="topic-id" title="Updated by admin">· edited</span>` : ''}
+            ${due ? `<span class="tag-due" title="${age !== null ? `Last visited ${age} days ago` : 'No visit date recorded'}">Due${age !== null ? ` ${age}d` : ''}</span>` : ''}
+          </div>
+          <div class="topic-text">${esc(t.topic)}</div>
+          ${p.notes && !noteOpen ? `<div class="topic-note-preview">${esc(p.notes)}</div>` : ''}
+        </div>
+
+        <div class="topic-controls">
+          ${isAdmin ? `
+            <select class="tag-admin-select ${tagAdminClass(tag)}" data-action="admin-change-tag" data-id="${esc(t.id)}" title="Admin: change P / M / P+M tag">
+              <option value="P" ${tag === 'P' ? 'selected' : ''}>P</option>
+              <option value="M" ${tag === 'M' ? 'selected' : ''}>M</option>
+              <option value="P+M" ${tag === 'P+M' ? 'selected' : ''}>P+M</option>
+            </select>
+          ` : `
+            <span class="tag ${tagClass(tag)}" title="${tag === 'P' ? 'Prelims Only' : tag === 'M' ? 'Mains Only' : 'Both Prelims & Mains'}">${tag}</span>
+          `}
+
+          <div class="rev-stepper" title="Revision count">
+            <button data-action="rev-delta" data-id="${esc(t.id)}" data-delta="-1" type="button" aria-label="Decrease revision count">−</button>
+            <span>R${p.revisions || 0}</span>
+            <button data-action="rev-delta" data-id="${esc(t.id)}" data-delta="1" type="button" aria-label="Increase revision count">+</button>
+          </div>
+
+          <input class="date-input" type="date" value="${esc(p.last_visited || '')}" data-action="set-date" data-id="${esc(t.id)}" aria-label="Last visited date" title="Date of last visit" />
+
+          <button class="note-btn ${p.notes ? 'has-note' : ''}" data-action="toggle-note" data-id="${esc(t.id)}" type="button" title="Add or edit short note">
+            ${icons.note}<span>${p.notes ? 'Note' : 'Add'}</span>
+          </button>
+        </div>
+      </div>
+
+      ${noteOpen ? `
+        <div class="note-drawer">
+          <textarea class="textarea" id="note-input-${esc(t.id)}" placeholder="Write a short description, source book/page, PYQ year, or key takeaway…">${esc(p.notes || '')}</textarea>
+          <div class="note-drawer-actions">
+            <span style="font-size:11.5px;color:var(--ink-muted);">Saved privately to your account in Cloudflare D1.</span>
+            <div style="display:flex;gap:6px;">
+              <button class="btn btn-sm" data-action="toggle-note" data-id="${esc(t.id)}" type="button">Cancel</button>
+              <button class="btn btn-primary btn-sm" data-action="save-note" data-id="${esc(t.id)}" type="button">Save Note</button>
+            </div>
+          </div>
+        </div>
+      ` : ''}
+    </article>
+  `;
+}
+
+function renderLeaderboard() {
+  if (state.lbLoading && !state.lbData) {
+    return `<div class="empty-state"><div class="spinner" style="margin:0 auto 10px;"></div><p>Loading leaderboard…</p></div>`;
+  }
+  const data = state.lbData;
+  if (!data) {
+    return `<div class="empty-state"><h3>Leaderboard unavailable</h3><button class="btn" data-action="refresh-lb" type="button">Retry</button></div>`;
+  }
+
+  const rows = [...data.leaderboard];
+  rows.sort((a, b) => {
+    switch (state.lbSort) {
+      case 'overall_pct':
+        return b.overall_pct - a.overall_pct || b.overall_done - a.overall_done;
+      case 'prelims_pct':
+        return b.prelims_pct - a.prelims_pct || b.core_done - a.core_done;
+      case 'mains_pct':
+        return b.mains_pct - a.mains_pct || b.overall_done - a.overall_done;
+      case 'revisions':
+        return b.total_revisions - a.total_revisions || b.core_pct - a.core_pct;
+      case 'speed':
+        if (a.completion_hours !== null && b.completion_hours !== null) return a.completion_hours - b.completion_hours;
+        if (a.completion_hours !== null) return -1;
+        if (b.completion_hours !== null) return 1;
+        return b.pace_per_day - a.pace_per_day || b.core_pct - a.core_pct;
+      default:
+        if (b.core_pct !== a.core_pct) return b.core_pct - a.core_pct;
+        if (a.completion_hours !== null && b.completion_hours !== null) return a.completion_hours - b.completion_hours;
+        if (a.completion_hours !== null) return -1;
+        if (b.completion_hours !== null) return 1;
+        return b.total_revisions - a.total_revisions;
+    }
+  });
+
+  const selfIdx = rows.findIndex((r) => r.is_self);
+  const avgCore = rows.length ? Math.round((rows.reduce((acc, r) => acc + r.core_pct, 0) / rows.length) * 10) / 10 : 0;
+  const paceLeader = [...rows].sort((a, b) => b.pace_per_day - a.pace_per_day)[0];
+
+  return `
+    <div class="page-head">
+      <div>
+        <h1>Leaderboard</h1>
+        <p>Core GS % compares everyone on the exact same ${data.totals.coreTotal} microtopics. Phone numbers are never shared.</p>
+      </div>
+      <div class="page-actions">
+        <button class="btn btn-sm" data-action="refresh-lb" type="button">Refresh</button>
+      </div>
+    </div>
+
+    <section class="kpi-grid" style="grid-template-columns:repeat(4,minmax(0,1fr));">
+      <div class="kpi-card">
+        <div class="kpi-label"><span>Your Rank</span><span>of ${rows.length}</span></div>
+        <div class="kpi-value">${selfIdx >= 0 ? `#${selfIdx + 1}` : '—'}</div>
+        <div class="kpi-sub">${selfIdx >= 0 ? `${rows[selfIdx].core_pct}% Core GS` : ''}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label"><span>Fastest Finisher</span><span>100% Core GS</span></div>
+        <div class="kpi-value">${data.fastest_finisher ? formatDuration(data.fastest_finisher.completion_hours) : 'Open'}</div>
+        <div class="kpi-sub">${data.fastest_finisher ? esc(data.fastest_finisher.name) : 'No one at 100% yet'}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label"><span>Current Pace Leader</span><span>Topics / day</span></div>
+        <div class="kpi-value">${paceLeader ? paceLeader.pace_per_day : 0}</div>
+        <div class="kpi-sub">${paceLeader ? esc(paceLeader.name) : '—'}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label"><span>Cohort Average</span><span>Core GS</span></div>
+        <div class="kpi-value">${avgCore}%</div>
+        <div class="kpi-sub">${rows.length} registered aspirant${rows.length === 1 ? '' : 's'}</div>
+      </div>
+    </section>
+
+    <div class="lb-controls">
+      <div class="pill-group" role="group" aria-label="Sort leaderboard">
+        <button class="pill-btn ${state.lbSort === 'core_pct' ? 'active' : ''}" data-action="lb-sort" data-sort="core_pct" type="button">Core GS %</button>
+        <button class="pill-btn ${state.lbSort === 'overall_pct' ? 'active' : ''}" data-action="lb-sort" data-sort="overall_pct" type="button">Overall %</button>
+        <button class="pill-btn ${state.lbSort === 'prelims_pct' ? 'active' : ''}" data-action="lb-sort" data-sort="prelims_pct" type="button">Prelims %</button>
+        <button class="pill-btn ${state.lbSort === 'mains_pct' ? 'active' : ''}" data-action="lb-sort" data-sort="mains_pct" type="button">Mains %</button>
+        <button class="pill-btn ${state.lbSort === 'speed' ? 'active' : ''}" data-action="lb-sort" data-sort="speed" type="button">Quickest / Pace</button>
+        <button class="pill-btn ${state.lbSort === 'revisions' ? 'active' : ''}" data-action="lb-sort" data-sort="revisions" type="button">Revisions</button>
+      </div>
+    </div>
+
+    <div class="table-card">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Rank</th>
+            <th>Aspirant</th>
+            <th>Core GS</th>
+            <th>Prelims / Mains</th>
+            <th>Overall</th>
+            <th>Speed / Pace</th>
+            <th>Revisions</th>
+            <th>Last Study</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows.map((r, i) => `
+            <tr class="${r.is_self ? 'is-self' : ''}">
+              <td><span class="rank-badge ${i === 0 ? 'rank-1' : ''}">#${i + 1}</span></td>
+              <td>
+                <div class="lb-name-cell">
+                  <div class="lb-name-row">
+                    <span>${esc(r.name)}</span>
+                    ${r.is_self ? `<span class="role-chip">You</span>` : ''}
+                  </div>
+                  <div class="lb-sub">${r.optional_name ? `Optional: ${esc(r.optional_name)}` : 'No optional selected'}</div>
+                </div>
+              </td>
+              <td class="lb-bar-cell">
+                <div class="lb-bar-top"><strong>${r.core_pct}%</strong><span style="color:var(--ink-muted)">${r.core_done}/${r.core_total}</span></div>
+                <div class="bar"><div class="bar-fill" style="width:${r.core_pct}%"></div></div>
+              </td>
+              <td class="mono" style="font-size:12px;">
+                <div>P: ${r.prelims_pct}%</div>
+                <div style="color:var(--ink-muted);">M: ${r.mains_pct}%</div>
+              </td>
+              <td class="mono">
+                <strong>${r.overall_pct}%</strong>
+                <div class="lb-sub">${r.overall_done}/${r.overall_total}</div>
+              </td>
+              <td class="mono" style="font-size:12px;">
+                ${r.completion_hours !== null
+                  ? `<strong>${formatDuration(r.completion_hours)}</strong><div class="lb-sub">Completed</div>`
+                  : `${r.pace_per_day}/day<div class="lb-sub">Day ${r.days_active}</div>`}
+              </td>
+              <td class="mono">${r.total_revisions}</td>
+              <td class="mono" style="font-size:12px;color:var(--ink-muted);">${r.last_study_date || '—'}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function renderOptionalSelector() {
+  const currentId = state.user.optional_subject_id;
+  const current = currentId ? OPTIONAL_BY_ID.get(currentId) : null;
+  const groups = ['ALL', ...new Set(OPTIONAL_SUBJECTS.map((o) => o.group))];
+  const q = state.optSearch.trim().toLowerCase();
+
+  const filtered = OPTIONAL_SUBJECTS.filter((o) => {
+    if (state.optGroup !== 'ALL' && o.group !== state.optGroup) return false;
+    if (q && !`${o.name} ${o.group}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  return `
+    <div class="page-head">
+      <div>
+        <h1>Optional Subject</h1>
+        <p>Every aspirant can select strictly 1 official UPSC Mains Optional Subject (Paper I &amp; Paper II).</p>
+      </div>
+    </div>
+
+    ${current ? `
+      <div class="opt-current-banner">
+        <div>
+          <div class="opt-card-group">Active Optional (1 of 1)</div>
+          <div style="font-size:18px;font-weight:600;letter-spacing:-0.02em;">${esc(current.name)}</div>
+          <div style="font-size:12.5px;color:var(--ink-muted);margin-top:2px;">${current.topic_count} Paper I &amp; II units tracked · Changing preserves your saved notes if you ever switch back.</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-primary btn-sm" data-action="open-my-optional" type="button">Open in Tracker</button>
+          <button class="btn btn-sm" data-action="clear-optional" type="button">Remove</button>
+        </div>
+      </div>
+    ` : ''}
+
+    <div class="toolbar" style="position:static;border:none;padding-top:0;">
+      <div class="toolbar-row">
+        <div class="search-wrap" style="max-width:340px;">
+          ${icons.search}
+          <input id="opt-search" class="input" type="search" placeholder="Search all 48 optionals…" value="${esc(state.optSearch)}" />
+        </div>
+        <div class="pill-group" style="flex-wrap:wrap;">
+          ${groups.map((g) => `
+            <button class="pill-btn ${state.optGroup === g ? 'active' : ''}" data-action="opt-group" data-group="${esc(g)}" type="button">
+              ${g === 'ALL' ? `All (${OPTIONAL_SUBJECTS.length})` : esc(g.replace('Humanities & Social Sciences', 'Humanities').replace('Sciences & Agriculture', 'Sciences').replace('Commerce, Economics & Law', 'Commerce & Law'))}
+            </button>
+          `).join('')}
+        </div>
+      </div>
+    </div>
+
+    <div class="opt-grid">
+      ${filtered.map((o) => {
+        const selected = o.id === currentId;
+        return `
+          <div class="opt-card ${selected ? 'selected' : ''}">
+            <div>
+              <div class="opt-card-group">${esc(o.group)}</div>
+              <h3>${esc(o.name)}</h3>
+              <div class="opt-card-meta mono">${o.topic_count} topics · Paper I &amp; Paper II · Mains</div>
+            </div>
+            <div class="opt-card-actions">
+              <button class="btn ${selected ? 'btn-primary' : ''} btn-sm" style="flex:1;" data-action="select-optional" data-opt-id="${esc(o.id)}" type="button" ${selected ? 'disabled' : ''}>
+                ${selected ? 'Selected' : (currentId ? 'Switch to This' : 'Select Optional')}
+              </button>
+              <button class="btn btn-sm" data-action="preview-optional" data-opt-id="${esc(o.id)}" type="button">Syllabus</button>
+            </div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+
+function renderAdmin() {
+  const overrideCount = Object.keys(state.overrides).length;
+  const tagCounts = { P: 0, M: 0, 'P+M': 0 };
+  for (const t of CORE_ITEMS) tagCounts[getExamTag(t)]++;
+
+  let tabBody = '';
+  if (state.adminTab === 'editor') tabBody = renderAdminEditor();
+  else if (state.adminTab === 'audit') tabBody = renderAdminAudit();
+  else if (state.adminTab === 'changelog') tabBody = renderAdminChangelog();
+  else if (state.adminTab === 'users') tabBody = renderAdminUsers();
+
+  return `
+    <div class="page-head">
+      <div>
+        <h1>Admin Control Panel</h1>
+        <p>Only admin (${esc(state.user.phone_masked)}) can decide whether each topic is Prelims Only (<span class="mono">P</span>), Mains Only (<span class="mono">M</span>), or Both (<span class="mono">P+M</span>).</p>
+      </div>
+    </div>
+
+    <section class="kpi-grid" style="grid-template-columns:repeat(4,minmax(0,1fr));">
+      <div class="kpi-card">
+        <div class="kpi-label"><span>Core GS Tags</span><span>Live</span></div>
+        <div class="kpi-value">${CORE_ITEMS.length}</div>
+        <div class="kpi-sub">P: ${tagCounts.P} · M: ${tagCounts.M} · P+M: ${tagCounts['P+M']}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label"><span>Live Overrides</span><span>In D1</span></div>
+        <div class="kpi-value">${overrideCount}</div>
+        <div class="kpi-sub">Changed via admin panel</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label"><span>Pre-launch Audit</span><span>Verified</span></div>
+        <div class="kpi-value">${auditReport.tag_changes_count}</div>
+        <div class="kpi-sub">+${auditReport.duplicate_ids_fixed} IR/IS IDs fixed</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label"><span>Users</span><span>Registered</span></div>
+        <div class="kpi-value">${state.adminStats ? state.adminStats.total_users : '—'}</div>
+        <div class="kpi-sub">${state.adminStats ? `${state.adminStats.optionals_breakdown.length} optionals chosen` : 'Open Users tab'}</div>
+      </div>
+    </section>
+
+    <div class="scope-tabs">
+      <button class="scope-tab ${state.adminTab === 'editor' ? 'active' : ''}" data-action="admin-tab" data-tab="editor" type="button">Tag Editor</button>
+      <button class="scope-tab ${state.adminTab === 'audit' ? 'active' : ''}" data-action="admin-tab" data-tab="audit" type="button">Verified Audit Report (${auditReport.tag_changes_count})</button>
+      <button class="scope-tab ${state.adminTab === 'changelog' ? 'active' : ''}" data-action="admin-tab" data-tab="changelog" type="button">Live Change Log</button>
+      <button class="scope-tab ${state.adminTab === 'users' ? 'active' : ''}" data-action="admin-tab" data-tab="users" type="button">Users &amp; Optionals</button>
+    </div>
+
+    ${tabBody}
+  `;
+}
+
+function renderAdminEditor() {
+  const pool = state.adminScope === 'mains_extra' ? MAINS_EXTRA_ITEMS : CORE_ITEMS;
+  const q = state.adminSearch.trim().toLowerCase();
+  const filtered = pool.filter((t) => {
+    const tag = getExamTag(t);
+    if (state.adminExamFilter !== 'ALL' && tag !== state.adminExamFilter) return false;
+    if (q) {
+      const hay = `${t.id} ${t.subject} ${t.section} ${t.main_topic} ${t.topic}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  const visible = filtered.slice(0, state.adminLimit);
+  const selCount = state.adminSelectedIds.size;
+
+  return `
+    ${selCount > 0 ? `
+      <div class="admin-bulk-bar">
+        <span class="mono">${selCount} topic${selCount === 1 ? '' : 's'} selected</span>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <select id="admin-bulk-exam" class="select">
+            <option value="P">Set to P (Prelims Only)</option>
+            <option value="M">Set to M (Mains Only)</option>
+            <option value="P+M" selected>Set to P+M (Both)</option>
+          </select>
+          <button class="btn btn-sm" data-action="admin-bulk-apply" type="button">Apply to selected</button>
+          <button class="btn btn-sm" data-action="admin-bulk-clear" type="button">Clear</button>
+        </div>
+      </div>
+    ` : ''}
+
+    <div class="toolbar" style="position:static;border:none;padding-top:0;">
+      <div class="toolbar-row">
+        <div class="search-wrap">
+          ${icons.search}
+          <input id="admin-search" class="input" type="search" placeholder="Search any microtopic or ID to re-tag…" value="${esc(state.adminSearch)}" />
+        </div>
+        <div class="pill-group">
+          <button class="pill-btn ${state.adminExamFilter === 'ALL' ? 'active' : ''}" data-action="admin-exam-filter" data-exam="ALL" type="button">All</button>
+          <button class="pill-btn ${state.adminExamFilter === 'P' ? 'active' : ''}" data-action="admin-exam-filter" data-exam="P" type="button">P</button>
+          <button class="pill-btn ${state.adminExamFilter === 'M' ? 'active' : ''}" data-action="admin-exam-filter" data-exam="M" type="button">M</button>
+          <button class="pill-btn ${state.adminExamFilter === 'P+M' ? 'active' : ''}" data-action="admin-exam-filter" data-exam="P+M" type="button">P+M</button>
+        </div>
+        <span class="mono" style="font-size:12px;color:var(--ink-muted);">${visible.length} / ${filtered.length}</span>
+      </div>
+    </div>
+
+    <div class="table-card">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th style="width:36px;"></th>
+            <th>ID</th>
+            <th>Subject &amp; Section</th>
+            <th>Microtopic</th>
+            <th>Current Tag</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${visible.map((t) => {
+            const tag = getExamTag(t);
+            const checked = state.adminSelectedIds.has(t.id);
+            const ov = state.overrides[t.id];
+            return `
+              <tr>
+                <td>
+                  <input type="checkbox" ${checked ? 'checked' : ''} data-action="admin-select-row" data-id="${esc(t.id)}" aria-label="Select ${esc(t.id)}" />
+                </td>
+                <td class="mono" style="font-size:11.5px;white-space:nowrap;">${esc(t.id)}</td>
+                <td>
+                  <div style="font-weight:500;font-size:12.5px;">${esc(t.subject)}</div>
+                  <div class="lb-sub">${esc(t.section)}</div>
+                </td>
+                <td style="max-width:460px;">
+                  <div style="font-size:11.5px;color:var(--ink-muted);">${esc(t.main_topic)}</div>
+                  <div style="font-size:13px;">${esc(t.topic)}</div>
+                </td>
+                <td>
+                  <select class="tag-admin-select ${tagAdminClass(tag)}" data-action="admin-change-tag" data-id="${esc(t.id)}">
+                    <option value="P" ${tag === 'P' ? 'selected' : ''}>P</option>
+                    <option value="M" ${tag === 'M' ? 'selected' : ''}>M</option>
+                    <option value="P+M" ${tag === 'P+M' ? 'selected' : ''}>P+M</option>
+                  </select>
+                  ${ov ? `<div class="lb-sub mono" style="margin-top:3px;">edited</div>` : ''}
+                </td>
+              </tr>
+            `;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>
+    ${filtered.length > visible.length ? `
+      <div class="load-more-wrap">
+        <button class="btn" data-action="admin-load-more" type="button">Show more (${filtered.length - visible.length} remaining)</button>
+      </div>
+    ` : ''}
+  `;
+}
+
+function renderAdminAudit() {
+  return `
+    <div style="margin-bottom:14px;font-size:13px;color:var(--ink-secondary);line-height:1.6;">
+      When importing your uploaded GS Score 2026–27 JSON (<span class="mono">${auditReport.total_reviewed}</span> items), we caught and fixed
+      <strong>23 duplicate IDs</strong> (<span class="mono">INTERN-001..023</span> collided between International Relations and Internal Security — re-keyed to
+      <span class="mono">IR-*</span> and <span class="mono">IS-*</span>) and cross-verified <strong>${auditReport.tag_changes_count} tag upgrades</strong>
+      to match actual UPSC Prelims/Mains overlap. You can adjust any of these live in the Tag Editor.
+    </div>
+    <div class="table-card">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Subject</th>
+            <th>Topic</th>
+            <th>Change</th>
+            <th>Rationale</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${auditReport.tag_changes.map((c) => `
+            <tr>
+              <td class="mono" style="font-size:11.5px;white-space:nowrap;">${esc(c.id)}</td>
+              <td style="font-size:12.5px;font-weight:500;">${esc(c.subject)}</td>
+              <td style="max-width:300px;font-size:12.5px;">${esc(c.topic)}</td>
+              <td style="white-space:nowrap;">
+                <span class="tag ${tagClass(c.old_exam)}">${c.old_exam}</span>
+                <span class="audit-arrow">→</span>
+                <span class="tag ${tagClass(c.new_exam)}">${c.new_exam}</span>
+              </td>
+              <td style="font-size:12px;color:var(--ink-secondary);max-width:320px;">${esc(c.reason)}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function renderAdminChangelog() {
+  if (state.adminLoading && !state.adminChangelog) {
+    return `<div class="empty-state"><div class="spinner" style="margin:0 auto 10px;"></div><p>Loading live change log…</p></div>`;
+  }
+  const log = state.adminChangelog?.audit_log || [];
+  if (!log.length) {
+    return `<div class="empty-state"><h3>No live changes yet</h3><p>When you change any topic's tag between P, M, and P+M, it will be recorded here automatically.</p></div>`;
+  }
+  return `
+    <div class="table-card">
+      <table class="data-table">
+        <thead>
+          <tr><th>When</th><th>Topic</th><th>Change</th><th>By</th><th>Reason</th></tr>
+        </thead>
+        <tbody>
+          ${log.map((row) => {
+            const t = ALL_TOPIC_BY_ID.get(row.topic_id);
+            return `
+              <tr>
+                <td class="mono" style="font-size:11.5px;white-space:nowrap;">${formatShortDate(row.changed_at)}</td>
+                <td>
+                  <div class="mono" style="font-size:11px;color:var(--ink-muted);">${esc(row.topic_id)}</div>
+                  <div style="font-size:12.5px;">${esc(t ? t.topic.slice(0, 90) : '')}</div>
+                </td>
+                <td style="white-space:nowrap;">
+                  <span class="tag ${tagClass(row.old_exam)}">${row.old_exam}</span>
+                  <span class="audit-arrow">→</span>
+                  <span class="tag ${tagClass(row.new_exam)}">${row.new_exam}</span>
+                </td>
+                <td style="font-size:12.5px;">${esc(row.changed_by_name)}</td>
+                <td style="font-size:12px;color:var(--ink-secondary);">${esc(row.reason || '—')}</td>
+              </tr>
+            `;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function renderAdminUsers() {
+  if (state.adminLoading && !state.adminStats) {
+    return `<div class="empty-state"><div class="spinner" style="margin:0 auto 10px;"></div><p>Loading users…</p></div>`;
+  }
+  const users = state.adminStats?.users || [];
+  const breakdown = state.adminStats?.optionals_breakdown || [];
+  return `
+    ${breakdown.length ? `
+      <div class="section-card" style="padding:14px 16px;margin-bottom:16px;">
+        <div class="subject-panel-title" style="padding:0 0 8px;">Selected Optionals Breakdown</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          ${breakdown.map((b) => `<span class="tag tag-m" style="height:26px;font-size:11.5px;">${esc(b.name)}: ${b.count}</span>`).join('')}
+        </div>
+      </div>
+    ` : ''}
+    <div class="table-card">
+      <table class="data-table">
+        <thead>
+          <tr><th>Name</th><th>Phone</th><th>Role</th><th>Optional</th><th>Joined</th><th>Last Active</th></tr>
+        </thead>
+        <tbody>
+          ${users.map((u) => `
+            <tr>
+              <td style="font-weight:500;">${esc(u.name)}</td>
+              <td class="mono" style="font-size:12px;">${esc(u.phone_masked)}</td>
+              <td>${u.role === 'admin' ? '<span class="role-chip">Admin</span>' : '<span class="lb-sub">User</span>'}</td>
+              <td style="font-size:12.5px;">${esc(u.optional_name || '—')}</td>
+              <td class="mono" style="font-size:12px;">${formatShortDate(u.created_at)}</td>
+              <td class="mono" style="font-size:12px;color:var(--ink-muted);">${formatShortDate(u.last_active_at)}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function renderModal() {
+  const root = document.getElementById('modal-root');
+  if (!state.optPreviewId) {
+    root.innerHTML = '';
+    return;
+  }
+  const opt = OPTIONAL_BY_ID.get(state.optPreviewId);
+  const items = OPTIONAL_ITEMS_BY_ID.get(state.optPreviewId) || [];
+  if (!opt) {
+    root.innerHTML = '';
+    return;
+  }
+  const byPaper = { 'Paper I': [], 'Paper II': [] };
+  for (const it of items) (byPaper[it.section] || (byPaper[it.section] = [])).push(it);
+  const isCurrent = state.user?.optional_subject_id === opt.id;
+
+  root.innerHTML = `
+    <div class="modal-backdrop" data-action="close-modal-bg">
+      <div class="modal-card" role="dialog" aria-modal="true" aria-label="${esc(opt.name)} syllabus preview">
+        <div class="modal-head">
+          <div>
+            <div class="opt-card-group">${esc(opt.group)}</div>
+            <h3>${esc(opt.name)}</h3>
+          </div>
+          <button class="btn btn-icon btn-sm" data-action="close-modal" type="button" aria-label="Close">${icons.close}</button>
+        </div>
+        <div class="modal-body">
+          ${Object.entries(byPaper).map(([paper, list]) => `
+            <div class="preview-paper">
+              <h4>${esc(paper)} (${list.length} units)</h4>
+              ${list.map((it) => `
+                <div class="preview-item">
+                  <strong>${esc(it.main_topic)}</strong>
+                  <span>${esc(it.topic)}</span>
+                </div>
+              `).join('')}
+            </div>
+          `).join('')}
+        </div>
+        <div class="modal-foot">
+          <button class="btn btn-sm" data-action="close-modal" type="button">Close</button>
+          <button class="btn btn-primary btn-sm" data-action="select-optional" data-opt-id="${esc(opt.id)}" type="button" ${isCurrent ? 'disabled' : ''}>
+            ${isCurrent ? 'Currently Selected' : 'Select This Optional'}
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// =========================================================================
+// Async Actions
+// =========================================================================
+async function loadBootstrap() {
+  try {
+    const session = await api.me();
+    if (!session?.user) {
+      state.user = null;
+      return;
+    }
+    const data = await api.bootstrap();
+    state.user = data.user;
+    state.overrides = data.overrides || {};
+    state.progress = data.progress || {};
+    state.auditCount = data.audit_count || 0;
+  } catch (e) {
+    if (e.status === 401) {
+      state.user = null;
+    } else {
+      toast(e.message || 'Failed to sync data.');
+    }
+  } finally {
+    state.loading = false;
+    render();
+  }
+}
+
+async function fetchLeaderboard() {
+  state.lbLoading = true;
+  render();
+  try {
+    state.lbData = await api.leaderboard();
+  } catch (e) {
+    toast(e.message || 'Could not load leaderboard.');
+  } finally {
+    state.lbLoading = false;
+    render();
+  }
+}
+
+async function fetchAdminData(tab) {
+  state.adminLoading = true;
+  render();
+  try {
+    if (tab === 'changelog') {
+      state.adminChangelog = await api.adminOverrides();
+      state.overrides = state.adminChangelog.overrides || state.overrides;
+    } else if (tab === 'users') {
+      state.adminStats = await api.adminStats();
+    }
+  } catch (e) {
+    toast(e.message || 'Could not load admin data.');
+  } finally {
+    state.adminLoading = false;
+    render();
+  }
+}
+
+async function updateTopicProgress(topicId, patch) {
+  const prev = getProg(topicId);
+  const next = { ...prev, ...patch };
+  state.progress[topicId] = next;
+  render();
+  try {
+    const res = await api.saveProgress(topicId, {
+      done: next.done,
+      revisions: next.revisions,
+      last_visited: next.last_visited,
+      notes: next.notes,
+    });
+    if (res.milestones) {
+      state.user.completed_core_at = res.milestones.completed_core_at;
+      state.user.completed_all_at = res.milestones.completed_all_at;
+    }
+  } catch (e) {
+    state.progress[topicId] = prev;
+    render();
+    toast(e.message || 'Failed to save progress.');
+  }
+}
+
+async function adminSetSingleTag(topicId, newExam) {
+  const prevOv = state.overrides[topicId];
+  state.overrides[topicId] = { exam: newExam, updated_by_name: state.user.name, reason: '', updated_at: new Date().toISOString() };
+  render();
+  try {
+    const res = await api.adminSetExam(topicId, newExam);
+    state.overrides[topicId] = {
+      exam: res.exam,
+      updated_by_name: res.updated_by_name,
+      reason: res.reason,
+      updated_at: res.updated_at,
+    };
+    state.adminChangelog = null;
+    toast(`${topicId} set to ${newExam}`);
+  } catch (e) {
+    if (prevOv) state.overrides[topicId] = prevOv;
+    else delete state.overrides[topicId];
+    render();
+    toast(e.message || 'Could not update tag.');
+  }
+}
+
+// =========================================================================
+// Event Delegation
+// =========================================================================
+document.addEventListener('click', async (ev) => {
+  const el = ev.target.closest('[data-action]');
+  if (!el) return;
+  const action = el.dataset.action;
+
+  if (action === 'toggle-theme') {
+    toggleTheme();
+    return;
+  }
+
+  if (action === 'auth-mode') {
+    state.authMode = el.dataset.mode;
+    state.authError = '';
+    render();
+    return;
+  }
+
+  if (action === 'logout') {
+    await api.logout().catch(() => {});
+    state.user = null;
+    state.progress = {};
+    state.lbData = null;
+    state.view = 'tracker';
+    render();
+    return;
+  }
+
+  if (action === 'nav') {
+    const view = el.dataset.view;
+    state.view = view;
+    if (view === 'leaderboard' && !state.lbData) fetchLeaderboard();
+    else if (view === 'admin' && !state.adminStats) fetchAdminData('users');
+    render();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    return;
+  }
+
+  if (action === 'set-scope') {
+    state.scope = el.dataset.scope;
+    state.selectedSubject = 'ALL';
+    state.renderLimit = 120;
+    render();
+    return;
+  }
+
+  if (action === 'select-subject') {
+    state.selectedSubject = el.dataset.subject;
+    state.renderLimit = 120;
+    state.mobileSubjectsOpen = false;
+    render();
+    return;
+  }
+
+  if (action === 'toggle-mobile-subjects') {
+    state.mobileSubjectsOpen = !state.mobileSubjectsOpen;
+    render();
+    return;
+  }
+
+  if (action === 'set-exam-filter') {
+    state.examFilter = el.dataset.exam;
+    state.renderLimit = 120;
+    render();
+    return;
+  }
+
+  if (action === 'quick-exam') {
+    state.scope = 'core';
+    state.selectedSubject = 'ALL';
+    state.examFilter = el.dataset.exam;
+    state.renderLimit = 120;
+    render();
+    return;
+  }
+
+  if (action === 'quick-due') {
+    state.statusFilter = 'DUE';
+    state.renderLimit = 120;
+    render();
+    return;
+  }
+
+  if (action === 'set-status-filter') {
+    state.statusFilter = el.dataset.status;
+    state.renderLimit = 120;
+    render();
+    return;
+  }
+
+  if (action === 'reset-filters') {
+    state.search = '';
+    state.examFilter = 'ALL';
+    state.statusFilter = 'ALL';
+    state.selectedSubject = 'ALL';
+    state.renderLimit = 120;
+    render();
+    return;
+  }
+
+  if (action === 'load-more') {
+    state.renderLimit += 120;
+    render();
+    return;
+  }
+
+  if (action === 'toggle-section') {
+    if (ev.target.closest('button')) return;
+    const key = el.dataset.sectionKey;
+    if (state.collapsedSections.has(key)) state.collapsedSections.delete(key);
+    else state.collapsedSections.add(key);
+    render();
+    return;
+  }
+
+  if (action === 'bulk-section-done') {
+    ev.stopPropagation();
+    const key = el.dataset.sectionKey;
+    const markDone = el.dataset.mark === '1';
+    const items = getFilteredTrackerItems().filter((t) => `${t.subject}|||${t.section}` === key);
+    if (!items.length) return;
+    if (!confirm(`${markDone ? 'Mark all' : 'Unmark all'} ${items.length} topics in this section?`)) return;
+    const today = todayISO();
+    const prevSnapshot = {};
+    for (const t of items) {
+      prevSnapshot[t.id] = getProg(t.id);
+      const prev = prevSnapshot[t.id];
+      state.progress[t.id] = {
+        ...prev,
+        done: markDone,
+        revisions: markDone ? Math.max(1, prev.revisions || 0) : prev.revisions || 0,
+        last_visited: markDone ? today : prev.last_visited || '',
+      };
+    }
+    render();
+    try {
+      await api.bulkProgress(items.map((t) => t.id), markDone);
+      toast(`${items.length} topics updated`);
+    } catch (e) {
+      for (const [id, val] of Object.entries(prevSnapshot)) state.progress[id] = val;
+      render();
+      toast(e.message || 'Bulk update failed.');
+    }
+    return;
+  }
+
+  if (action === 'toggle-done') {
+    const id = el.dataset.id;
+    const prev = getProg(id);
+    const done = !prev.done;
+    const patch = { done };
+    if (done) {
+      if (!prev.last_visited) patch.last_visited = todayISO();
+      if (!prev.revisions) patch.revisions = 1;
+    }
+    await updateTopicProgress(id, patch);
+    return;
+  }
+
+  if (action === 'rev-delta') {
+    const id = el.dataset.id;
+    const delta = parseInt(el.dataset.delta, 10) || 0;
+    const prev = getProg(id);
+    const nextRev = Math.max(0, Math.min(999, (prev.revisions || 0) + delta));
+    const patch = { revisions: nextRev };
+    if (delta > 0) patch.last_visited = todayISO();
+    await updateTopicProgress(id, patch);
+    return;
+  }
+
+  if (action === 'toggle-note') {
+    const id = el.dataset.id;
+    if (state.openNoteIds.has(id)) state.openNoteIds.delete(id);
+    else state.openNoteIds.add(id);
+    render();
+    if (state.openNoteIds.has(id)) {
+      setTimeout(() => document.getElementById(`note-input-${id}`)?.focus(), 0);
+    }
+    return;
+  }
+
+  if (action === 'save-note') {
+    const id = el.dataset.id;
+    const ta = document.getElementById(`note-input-${id}`);
+    const notes = ta ? ta.value.trim() : '';
+    state.openNoteIds.delete(id);
+    await updateTopicProgress(id, { notes });
+    toast('Note saved');
+    return;
+  }
+
+  // Leaderboard
+  if (action === 'lb-sort') {
+    state.lbSort = el.dataset.sort;
+    render();
+    return;
+  }
+
+  if (action === 'refresh-lb') {
+    fetchLeaderboard();
+    return;
+  }
+
+  // Optional Selector
+  if (action === 'opt-group') {
+    state.optGroup = el.dataset.group;
+    render();
+    return;
+  }
+
+  if (action === 'preview-optional') {
+    state.optPreviewId = el.dataset.optId;
+    renderModal();
+    return;
+  }
+
+  if (action === 'close-modal' || (action === 'close-modal-bg' && ev.target === el)) {
+    state.optPreviewId = null;
+    renderModal();
+    return;
+  }
+
+  if (action === 'select-optional') {
+    const optId = el.dataset.optId;
+    try {
+      const res = await api.setOptional(optId);
+      state.user = res.user;
+      state.optPreviewId = null;
+      state.lbData = null;
+      toast(`Optional set to ${res.user.optional_name}`);
+      render();
+    } catch (e) {
+      toast(e.message || 'Could not update optional subject.');
+    }
+    return;
+  }
+
+  if (action === 'clear-optional') {
+    if (!confirm('Remove your active optional subject? Your notes and checkboxes remain safely saved if you re-select it later.')) return;
+    try {
+      const res = await api.setOptional(null);
+      state.user = res.user;
+      state.lbData = null;
+      if (state.scope === 'optional') state.scope = 'core';
+      toast('Optional removed');
+      render();
+    } catch (e) {
+      toast(e.message || 'Could not remove optional.');
+    }
+    return;
+  }
+
+  if (action === 'open-my-optional') {
+    state.view = 'tracker';
+    state.scope = 'optional';
+    state.selectedSubject = 'ALL';
+    render();
+    return;
+  }
+
+  // Admin
+  if (action === 'admin-tab') {
+    state.adminTab = el.dataset.tab;
+    if (state.adminTab === 'changelog') fetchAdminData('changelog');
+    else if (state.adminTab === 'users') fetchAdminData('users');
+    else render();
+    return;
+  }
+
+  if (action === 'admin-exam-filter') {
+    state.adminExamFilter = el.dataset.exam;
+    state.adminLimit = 80;
+    render();
+    return;
+  }
+
+  if (action === 'admin-load-more') {
+    state.adminLimit += 80;
+    render();
+    return;
+  }
+
+  if (action === 'admin-bulk-clear') {
+    state.adminSelectedIds.clear();
+    render();
+    return;
+  }
+
+  if (action === 'admin-bulk-apply') {
+    const sel = document.getElementById('admin-bulk-exam');
+    const exam = sel?.value || 'P+M';
+    const ids = [...state.adminSelectedIds];
+    if (!ids.length) return;
+    try {
+      await api.adminBulkExam(ids, exam, 'Bulk admin update');
+      for (const id of ids) {
+        state.overrides[id] = { exam, updated_by_name: state.user.name, reason: 'Bulk admin update', updated_at: new Date().toISOString() };
+      }
+      state.adminSelectedIds.clear();
+      state.adminChangelog = null;
+      toast(`Updated ${ids.length} topics to ${exam}`);
+      render();
+    } catch (e) {
+      toast(e.message || 'Bulk tag update failed.');
+    }
+  }
+});
+
+// Change events (dates, admin selects, checkboxes, revision threshold)
+document.addEventListener('change', async (ev) => {
+  const el = ev.target;
+  if (el.id === 'rev-threshold-select') {
+    state.revThresholdDays = parseInt(el.value, 10) || 14;
+    localStorage.setItem('upsc-rev-days', String(state.revThresholdDays));
+    render();
+    return;
+  }
+
+  const action = el.dataset?.action;
+  if (action === 'set-date') {
+    await updateTopicProgress(el.dataset.id, { last_visited: el.value });
+    return;
+  }
+  if (action === 'admin-change-tag') {
+    await adminSetSingleTag(el.dataset.id, el.value);
+    return;
+  }
+  if (action === 'admin-select-row') {
+    const id = el.dataset.id;
+    if (el.checked) state.adminSelectedIds.add(id);
+    else state.adminSelectedIds.delete(id);
+    render();
+  }
+});
+
+// Debounced live search inputs
+let searchTimer = null;
+document.addEventListener('input', (ev) => {
+  const el = ev.target;
+  if (el.id === 'tracker-search') {
+    state.search = el.value;
+    state.renderLimit = 120;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      const pos = el.selectionStart;
+      render();
+      const nextEl = document.getElementById('tracker-search');
+      if (nextEl) {
+        nextEl.focus();
+        try { nextEl.setSelectionRange(pos, pos); } catch {}
+      }
+    }, 120);
+  } else if (el.id === 'opt-search') {
+    state.optSearch = el.value;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      const pos = el.selectionStart;
+      render();
+      const nextEl = document.getElementById('opt-search');
+      if (nextEl) {
+        nextEl.focus();
+        try { nextEl.setSelectionRange(pos, pos); } catch {}
+      }
+    }, 100);
+  } else if (el.id === 'admin-search') {
+    state.adminSearch = el.value;
+    state.adminLimit = 80;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      const pos = el.selectionStart;
+      render();
+      const nextEl = document.getElementById('admin-search');
+      if (nextEl) {
+        nextEl.focus();
+        try { nextEl.setSelectionRange(pos, pos); } catch {}
+      }
+    }, 120);
+  }
+});
+
+// Auth form submit
+document.addEventListener('submit', async (ev) => {
+  if (ev.target.id !== 'auth-form') return;
+  ev.preventDefault();
+  const fd = new FormData(ev.target);
+  const phone = String(fd.get('phone') || '').trim();
+  const password = String(fd.get('password') || '');
+  const name = String(fd.get('name') || '').trim();
+
+  state.authBusy = true;
+  state.authError = '';
+  render();
+
+  try {
+    if (state.authMode === 'register') {
+      await api.register({ name, phone, password });
+    } else {
+      await api.login({ phone, password });
+    }
+    await loadBootstrap();
+    toast(state.authMode === 'register' ? 'Account created. Welcome!' : 'Signed in.');
+  } catch (e) {
+    state.authError = e.message || 'Authentication failed.';
+    state.authBusy = false;
+    render();
+  } finally {
+    state.authBusy = false;
+  }
+});
+
+// Escape closes modal
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape' && state.optPreviewId) {
+    state.optPreviewId = null;
+    renderModal();
+  }
+});
+
+// Boot
+loadBootstrap();

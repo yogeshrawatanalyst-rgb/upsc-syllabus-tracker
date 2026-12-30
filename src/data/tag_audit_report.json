@@ -1,0 +1,580 @@
+{
+  "total_reviewed": 1359,
+  "duplicate_ids_fixed": 55,
+  "tag_changes_count": 21,
+  "original_tag_counts": {
+    "P+M": 544,
+    "M": 455,
+    "P": 360
+  },
+  "verified_tag_counts": {
+    "P+M": 565,
+    "M": 440,
+    "P": 354
+  },
+  "tag_changes": [
+    {
+      "id": "HISTOR-259",
+      "original_id": "HISTOR-259",
+      "subject": "History",
+      "section": "Modern History",
+      "main_topic": "The struggle for Swaraj",
+      "topic": "Swaraj Party",
+      "old_exam": "P",
+      "new_exam": "P+M",
+      "reason": "Swaraj Party ideology, council entry debate, and impact appear in both Prelims and Mains GS-I."
+    },
+    {
+      "id": "HISTOR-275",
+      "original_id": "HISTOR-275",
+      "subject": "History",
+      "section": "Modern History",
+      "main_topic": "Partition of India",
+      "topic": "Mountbatten Plan",
+      "old_exam": "P",
+      "new_exam": "P+M",
+      "reason": "Mountbatten Plan / Partition provisions appear in both Prelims timelines and Mains GS-I analysis."
+    },
+    {
+      "id": "HISTOR-277",
+      "original_id": "HISTOR-277",
+      "subject": "History",
+      "section": "Modern History",
+      "main_topic": "Trends during freedom struggle",
+      "topic": "Civil Rebellions during British",
+      "old_exam": "P",
+      "new_exam": "P+M",
+      "reason": "Civil Rebellions under British rule (causes, impact, leaders) appear in both Prelims and Mains GS-I."
+    },
+    {
+      "id": "HISTOR-534",
+      "original_id": "HISTOR-534",
+      "subject": "History",
+      "section": "Contemporary Issues",
+      "main_topic": "ARCHITECTURE",
+      "topic": "Indian Temple Architecture-Enduring Legacy of cultural heritage and architectural magnificence",
+      "old_exam": "M",
+      "new_exam": "P+M",
+      "reason": "Indian Temple Architecture (Nagara, Dravida, Vesara) is a high-frequency Prelims Art & Culture + Mains GS-I topic."
+    },
+    {
+      "id": "HISTOR-536",
+      "original_id": "HISTOR-536",
+      "subject": "History",
+      "section": "Contemporary Issues",
+      "main_topic": "ARCHITECTURE",
+      "topic": "Indo-Islamic architecture-The marvel of Medieval India 12AD-17th AD",
+      "old_exam": "M",
+      "new_exam": "P+M",
+      "reason": "Indo-Islamic architecture features and monuments are tested in both Prelims and Mains GS-I."
+    },
+    {
+      "id": "HISTOR-549",
+      "original_id": "HISTOR-549",
+      "subject": "History",
+      "section": "Contemporary Issues",
+      "main_topic": "PAINTING AND OTHER FORMS OF ART",
+      "topic": "Inscription and Coin as source of History and Cultural Significance",
+      "old_exam": "M",
+      "new_exam": "P+M",
+      "reason": "Inscriptions and coins (epigraphy/numismatics) are staple Prelims Ancient History + Mains Art & Culture topics."
+    },
+    {
+      "id": "HISTOR-555",
+      "original_id": "HISTOR-555",
+      "subject": "History",
+      "section": "Contemporary Issues",
+      "main_topic": "RELIGION AND PHILOSOPHY",
+      "topic": "Upnishads- Highest Point of Indian philosophical thoughts",
+      "old_exam": "M",
+      "new_exam": "P+M",
+      "reason": "Upanishads and Vedic philosophical schools appear frequently in both Prelims and Mains GS-I."
+    },
+    {
+      "id": "GEOGRA-021",
+      "original_id": "GEOGRA-021",
+      "subject": "Geography",
+      "section": "Physical Geography",
+      "main_topic": "Geomorphology",
+      "topic": "Understanding earth's interior with help of seismic waves",
+      "old_exam": "M",
+      "new_exam": "P+M",
+      "reason": "Earth's interior through seismic waves (P/S waves, shadow zones) is a classic Prelims Physical Geography topic."
+    },
+    {
+      "id": "POLITY-028",
+      "original_id": "POLITY-028",
+      "subject": "Polity",
+      "section": "Polity",
+      "main_topic": "Separation of Powers",
+      "topic": "Features in American and UK Constitution, Checks and balances provisions in Indian Constitution, Judicial Review, Concept of Separation of Powers",
+      "old_exam": "M",
+      "new_exam": "P+M",
+      "reason": "Separation of Powers and Judicial Review are frequently tested in both Prelims and Mains GS-II."
+    },
+    {
+      "id": "POLITY-036",
+      "original_id": "POLITY-036",
+      "subject": "Polity",
+      "section": "Polity",
+      "main_topic": "Issues and challenges pertaining to the federal structure",
+      "topic": "Inter-State relations, Issues related to Union/State/Concurrent Lists, Issues related to appointment of Governor",
+      "old_exam": "M",
+      "new_exam": "P+M",
+      "reason": "7th Schedule Union/State/Concurrent Lists and Governor appointment provisions are core Prelims Polity + Mains GS-II."
+    },
+    {
+      "id": "POLITY-046",
+      "original_id": "POLITY-046",
+      "subject": "Polity",
+      "section": "Polity",
+      "main_topic": "Parliament",
+      "topic": "Composition of Rajya Sabha & Lok Sabha, Qualification/disqualification of MPs and MLAs, Vacation of seats, Sessions",
+      "old_exam": "P",
+      "new_exam": "P+M",
+      "reason": "MP/MLA qualifications, disqualifications, sessions, and composition appear in Prelims and Mains GS-II."
+    },
+    {
+      "id": "POLITY-053",
+      "original_id": "POLITY-053",
+      "subject": "Polity",
+      "section": "Polity",
+      "main_topic": "The Judiciary",
+      "topic": "Judicial Review, PIL, Judicial Activism, Judiciary appointment, Collegiums System, NJAC Controversy, National Court of Appeal",
+      "old_exam": "M",
+      "new_exam": "P+M",
+      "reason": "Judicial Review, PIL, Collegium System, and NJAC are tested in both Prelims and Mains GS-II."
+    },
+    {
+      "id": "POLITY-065",
+      "original_id": "POLITY-065",
+      "subject": "Polity",
+      "section": "Polity",
+      "main_topic": "State legislature",
+      "topic": "Composition of Vidhan Sabha and Vidhan Parishad, Qualifications, Powers and Functions",
+      "old_exam": "P",
+      "new_exam": "P+M",
+      "reason": "State Legislature composition (Vidhan Parishad creation/abolition) and powers appear in Prelims and Mains GS-II."
+    },
+    {
+      "id": "POLITY-070",
+      "original_id": "POLITY-070",
+      "subject": "Polity",
+      "section": "Polity",
+      "main_topic": "Political Dynamics",
+      "topic": "Provisions related to Political Parties, Rise of Regional Parties, Election Laws and Electoral Reforms, Importance of NRI votes, Tenth Schedule",
+      "old_exam": "M",
+      "new_exam": "P+M",
+      "reason": "Tenth Schedule (Anti-Defection), Political Parties, and Election Laws (RPA) are core Prelims + Mains GS-II."
+    },
+    {
+      "id": "POLITY-076",
+      "original_id": "POLITY-076",
+      "subject": "Polity",
+      "section": "Contemporary Issues",
+      "main_topic": "Polity Contemporary Issues",
+      "topic": "Inter-State Water Dispute, Freedom of Press in India",
+      "old_exam": "M",
+      "new_exam": "P+M",
+      "reason": "Article 262 Inter-State Water Disputes and Press Freedom jurisprudence appear in both Prelims and Mains."
+    },
+    {
+      "id": "POLITY-077",
+      "original_id": "POLITY-077",
+      "subject": "Polity",
+      "section": "Contemporary Issues",
+      "main_topic": "Polity Contemporary Issues",
+      "topic": "Judicial Appointments, Women's Reservation Act, Words Socialist and Secular in Constitution, Comparing Indian Secularism to French",
+      "old_exam": "M",
+      "new_exam": "P+M",
+      "reason": "106th Amendment (Women's Reservation Act) and Socialist/Secular (42nd Amendment) appear in both Prelims and Mains."
+    },
+    {
+      "id": "GOVERN-041",
+      "original_id": "GOVERN-041",
+      "subject": "Governance & Social Justice",
+      "section": "Social Justice",
+      "main_topic": "Vulnerable Sector",
+      "topic": "Nai Roshni Scheme, USTAAD Scheme, Nai Manzil Scheme",
+      "old_exam": "P",
+      "new_exam": "P+M",
+      "reason": "Minority welfare schemes (Nai Roshni, USTAAD, Nai Manzil) are relevant to Mains GS-II Social Justice as well as Prelims."
+    },
+    {
+      "id": "ECONOM-053",
+      "original_id": "ECONOM-053",
+      "subject": "Economy",
+      "section": "Contemporary Issues",
+      "main_topic": "Agriculture",
+      "topic": "Agricultural Subsidies, Climate Change & output, Punjab & Haryana Food Security Role, Traditional Practices Innovation, Labour Dependency, Green Revolution, MSP revision",
+      "old_exam": "M",
+      "new_exam": "P+M",
+      "reason": "Agricultural subsidies, Green Revolution, and MSP/CACP mechanisms are heavily tested in both Prelims and Mains."
+    },
+    {
+      "id": "SCIENC-018",
+      "original_id": "SCIENC-018",
+      "subject": "Science & Tech",
+      "section": "Biotechnology",
+      "main_topic": "Ethics, Safety & IPR",
+      "topic": "Bioethics and Biopiracy, Biosafety protocols, IPR in Biotechnology, Recent trends in biotechnology and applied biotechnology",
+      "old_exam": "M",
+      "new_exam": "P+M",
+      "reason": "Biosafety protocols (Cartagena/Nagoya), biopiracy, and biotech IPR/patents appear in Prelims as well as Mains."
+    },
+    {
+      "id": "ENVIRO-016",
+      "original_id": "ENVIRO-016",
+      "subject": "Environment & Ecology",
+      "section": "Environment & Ecology",
+      "main_topic": "Sustainable Development",
+      "topic": "Principles, Measurement/Sustainable Ethics, Sustainable Lifestyle, Challenges, International Efforts",
+      "old_exam": "M",
+      "new_exam": "P+M",
+      "reason": "Sustainable Development principles and SDGs appear regularly in Prelims as well as Mains."
+    },
+    {
+      "id": "ENVIRO-024",
+      "original_id": "ENVIRO-024",
+      "subject": "Environment & Ecology",
+      "section": "Environment & Ecology",
+      "main_topic": "Environmental Impact Assessment",
+      "topic": "Government Body executing EIA, Environmental Effects Analysed, Process of EIA, EIA Ruling 1984",
+      "old_exam": "M",
+      "new_exam": "P+M",
+      "reason": "EIA notification, EPA 1986 statutory backing, and process are tested in both Prelims and Mains GS-III."
+    }
+  ],
+  "duplicate_id_fixes_sample": [
+    {
+      "original_id": "INTERN-001",
+      "new_id": "IR-001",
+      "subject": "International Relations",
+      "topic": "Determinants, Factors determining India's Foreign Policy, NAM, NAM 2.0, Panchshe"
+    },
+    {
+      "original_id": "INTERN-002",
+      "new_id": "IR-002",
+      "subject": "International Relations",
+      "topic": "Role played by Indian Diaspora, Issue of safety of Indians abroad, Schemes for W"
+    },
+    {
+      "original_id": "INTERN-003",
+      "new_id": "IR-003",
+      "subject": "International Relations",
+      "topic": "India - Nepal (Background, Cooperation, Contentions, Water/Hydropower, Recommend"
+    },
+    {
+      "original_id": "INTERN-004",
+      "new_id": "IR-004",
+      "subject": "International Relations",
+      "topic": "India and Bhutan (Economy overview, India-Bhutan-China issues)"
+    },
+    {
+      "original_id": "INTERN-005",
+      "new_id": "IR-005",
+      "subject": "International Relations",
+      "topic": "Indo-Afghan Bilateral Relations (History, Development Partnership, Strategic fac"
+    },
+    {
+      "original_id": "INTERN-006",
+      "new_id": "IR-006",
+      "subject": "International Relations",
+      "topic": "India-Bangladesh Relations (Development Partnership, Look East, Boundary Agreeme"
+    },
+    {
+      "original_id": "INTERN-007",
+      "new_id": "IR-007",
+      "subject": "International Relations",
+      "topic": "India-Maldives Relations (Geostrategic Importance, Development Cooperation, Secu"
+    },
+    {
+      "original_id": "INTERN-008",
+      "new_id": "IR-008",
+      "subject": "International Relations",
+      "topic": "India-Sri Lanka Relations (Commercial Relations, Developmental Cooperation, Fish"
+    },
+    {
+      "original_id": "INTERN-009",
+      "new_id": "IR-009",
+      "subject": "International Relations",
+      "topic": "India-Myanmar Relations (Relation through ages, Recent change in policy, China R"
+    },
+    {
+      "original_id": "INTERN-010",
+      "new_id": "IR-010",
+      "subject": "International Relations",
+      "topic": "Indo-Pak Relations (Cooperation, Major Crisis, Water Dispute, Issue of Terrorism"
+    },
+    {
+      "original_id": "INTERN-011",
+      "new_id": "IR-011",
+      "subject": "International Relations",
+      "topic": "Indian-Russia Relations (Cooperation, Strategic, Major Concerns, Russia-China Im"
+    },
+    {
+      "original_id": "INTERN-012",
+      "new_id": "IR-012",
+      "subject": "International Relations",
+      "topic": "Indo-China Relations (Economic, Water, String of Pearls, MSR, BRI, CBMs, Border "
+    },
+    {
+      "original_id": "INTERN-013",
+      "new_id": "IR-013",
+      "subject": "International Relations",
+      "topic": "Security Challenges in IOR (Pivot to Asia, South China Sea, Piracy, Energy Route"
+    },
+    {
+      "original_id": "INTERN-014",
+      "new_id": "IR-014",
+      "subject": "International Relations",
+      "topic": "India-Turkmenistan, India-Kazakhstan, India-Tajikistan, China & Central Asia, IN"
+    },
+    {
+      "original_id": "INTERN-015",
+      "new_id": "IR-015",
+      "subject": "International Relations",
+      "topic": "India-Mongolia, India-UAE, India-Iran (Nuclear Deal, Geo-economic), India-Israel"
+    },
+    {
+      "original_id": "INTERN-016",
+      "new_id": "IR-016",
+      "subject": "International Relations",
+      "topic": "Asia-Pacific Region (Regional Groupings, Geopolitics), India-South East Asia (AS"
+    },
+    {
+      "original_id": "INTERN-017",
+      "new_id": "IR-017",
+      "subject": "International Relations",
+      "topic": "India and Africa (Historical, Gandhi/Nehru, South-South, Current Dynamics, Econo"
+    },
+    {
+      "original_id": "INTERN-018",
+      "new_id": "IR-018",
+      "subject": "International Relations",
+      "topic": "India-Australia, India-France, India-Germany, India-UK (Brexit)"
+    },
+    {
+      "original_id": "INTERN-019",
+      "new_id": "IR-019",
+      "subject": "International Relations",
+      "topic": "India-USA (Strategic, Counterterrorism, Trade, Energy/Climate, S&T/Space, People"
+    },
+    {
+      "original_id": "INTERN-020",
+      "new_id": "IR-020",
+      "subject": "International Relations",
+      "topic": "Representation, Decision-making, Secretariat, Joining, Nairobi Package, Protecti"
+    },
+    {
+      "original_id": "INTERN-021",
+      "new_id": "IR-021",
+      "subject": "International Relations",
+      "topic": "IMF & IMF Reforms"
+    },
+    {
+      "original_id": "INTERN-022",
+      "new_id": "IR-022",
+      "subject": "International Relations",
+      "topic": "Nuclear Security Summit, Nuclear Terrorism, MTCR, NSG, NPT"
+    },
+    {
+      "original_id": "INTERN-023",
+      "new_id": "IR-023",
+      "subject": "International Relations",
+      "topic": "BRICS, BIMSTEC, IBSA, SAARC, India-ASEAN Economic Cooperation (Singapore, Vietna"
+    },
+    {
+      "original_id": "INTERN-024",
+      "new_id": "IR-024",
+      "subject": "International Relations",
+      "topic": "UNGA, UNSC (India & UNSC), ECOSOC, ICJ, FAO, ICAO, ILO, IMO, ITU, UNESCO, IFAD, "
+    },
+    {
+      "original_id": "INTERN-025",
+      "new_id": "IR-025",
+      "subject": "International Relations",
+      "topic": "New World Order, Dynamics of New World Order, New Cold War?"
+    },
+    {
+      "original_id": "INTERN-026",
+      "new_id": "IR-026",
+      "subject": "International Relations",
+      "topic": "World Migration Report, UN Global Supply Chain Forum, Minilateralism, Amendment "
+    },
+    {
+      "original_id": "INTERN-027",
+      "new_id": "IR-027",
+      "subject": "International Relations",
+      "topic": "UN Peacekeeping Force & India, BIMSTEC Charter, ICC & Israel-Hamas, CTTF, Chabah"
+    },
+    {
+      "original_id": "INTERN-028",
+      "new_id": "IR-028",
+      "subject": "International Relations",
+      "topic": "Voice of Global South, NATO 75th Anniversary, China-Taiwan, Bhutan-China, UNSC &"
+    },
+    {
+      "original_id": "INTERN-029",
+      "new_id": "IR-029",
+      "subject": "International Relations",
+      "topic": "INDUS X Summit, India-Afghanistan Dialogue, Northern Ireland Conflict, India-UAE"
+    },
+    {
+      "original_id": "INTERN-030",
+      "new_id": "IR-030",
+      "subject": "International Relations",
+      "topic": "India-Uganda, India-Nepal Power Pact, India-Maldives, India-Italy Migration, Chi"
+    },
+    {
+      "original_id": "INTERN-031",
+      "new_id": "IR-031",
+      "subject": "International Relations",
+      "topic": "India-Netherlands, AI Safety Summit, Indo-Pacific Maritime Domain Awareness, Ind"
+    },
+    {
+      "original_id": "INTERN-032",
+      "new_id": "IR-032",
+      "subject": "International Relations",
+      "topic": "India-Saudi Arabia, India-Greece, India in Africa Renewable Energy, India in Arc"
+    },
+    {
+      "original_id": "INTERN-001",
+      "new_id": "IS-001",
+      "subject": "Internal Security",
+      "topic": "Social Diversity as Issues of Security, Challenges from within Neighbours, Non-S"
+    },
+    {
+      "original_id": "INTERN-002",
+      "new_id": "IS-002",
+      "subject": "Internal Security",
+      "topic": "Changing face of Terrorism, Terror Threats Faced by India, Broader Framework, Dr"
+    },
+    {
+      "original_id": "INTERN-003",
+      "new_id": "IS-003",
+      "subject": "Internal Security",
+      "topic": "Types, Problems in controlling, Drug Trafficking in India, Combating organized c"
+    },
+    {
+      "original_id": "INTERN-004",
+      "new_id": "IS-004",
+      "subject": "Internal Security",
+      "topic": "Stated Purpose of Naxal Movement, Covid 19 and Naxalism, Why naxalism got suppor"
+    },
+    {
+      "original_id": "INTERN-005",
+      "new_id": "IS-005",
+      "subject": "Internal Security",
+      "topic": "Issues & Conflicts, Assam Insurgency, Resolving the Bodo Issue"
+    },
+    {
+      "original_id": "INTERN-006",
+      "new_id": "IS-006",
+      "subject": "Internal Security",
+      "topic": "Challenges to Border Management, Issues Faced, Community Participation for Borde"
+    },
+    {
+      "original_id": "INTERN-007",
+      "new_id": "IS-007",
+      "subject": "Internal Security",
+      "topic": "Types of Cyber Crimes, Impact and Steps needed, Ransomware, India's Cyber Securi"
+    },
+    {
+      "original_id": "INTERN-008",
+      "new_id": "IS-008",
+      "subject": "Internal Security",
+      "topic": "Factors Contributing to Cyber Attack, Recent Initiatives for Tackling Cyber Warf"
+    },
+    {
+      "original_id": "INTERN-009",
+      "new_id": "IS-009",
+      "subject": "Internal Security",
+      "topic": "Regulation of Social Media, Artificial Intelligence, Challenges in Monitoring, S"
+    },
+    {
+      "original_id": "INTERN-010",
+      "new_id": "IS-010",
+      "subject": "Internal Security",
+      "topic": "Meaning, Harmful Effects, Steps taken by the Government"
+    },
+    {
+      "original_id": "INTERN-011",
+      "new_id": "IS-011",
+      "subject": "Internal Security",
+      "topic": "Parallel Economy, Measures taken by Government, Impact of demonetisation, Critic"
+    },
+    {
+      "original_id": "INTERN-012",
+      "new_id": "IS-012",
+      "subject": "Internal Security",
+      "topic": "Organisational Structure, Duties & Responsibilities, Centre's Role, Traditional "
+    },
+    {
+      "original_id": "INTERN-013",
+      "new_id": "IS-013",
+      "subject": "Internal Security",
+      "topic": "Assam Rifles, BSF, ITBP, CISF, CRPF, NSG, Integrated theatre commands, National "
+    },
+    {
+      "original_id": "INTERN-014",
+      "new_id": "IS-014",
+      "subject": "Internal Security",
+      "topic": "India-China Border Tensions (Ladakh/Galwan), India-Pakistan LoC ceasefire, Indo-"
+    },
+    {
+      "original_id": "INTERN-015",
+      "new_id": "IS-015",
+      "subject": "Internal Security",
+      "topic": "Naxal-Maoist Insurgency (Bijapur), J&K post-Article 370 (Reasi), Communal tensio"
+    },
+    {
+      "original_id": "INTERN-016",
+      "new_id": "IS-016",
+      "subject": "Internal Security",
+      "topic": "Rising cyberattacks, National Cyber Security Strategy 2021, Pegasus spyware, Ran"
+    },
+    {
+      "original_id": "INTERN-017",
+      "new_id": "IS-017",
+      "subject": "Internal Security",
+      "topic": "Counter-terrorism measures, Recent attacks & response, FATF in curbing terrorism"
+    },
+    {
+      "original_id": "INTERN-018",
+      "new_id": "IS-018",
+      "subject": "Internal Security",
+      "topic": "Indigenization & Atmanirbhar Bharat in defense, S-400 Triumf, Tejas Mk1A, indige"
+    },
+    {
+      "original_id": "INTERN-019",
+      "new_id": "IS-019",
+      "subject": "Internal Security",
+      "topic": "Commissioning of naval assets, Strategic developments in IOR, Indo-Pacific & Qua"
+    },
+    {
+      "original_id": "INTERN-020",
+      "new_id": "IS-020",
+      "subject": "Internal Security",
+      "topic": "Advancements (Gaganyaan, satellite launches), Global space security dialogues"
+    },
+    {
+      "original_id": "INTERN-021",
+      "new_id": "IS-021",
+      "subject": "Internal Security",
+      "topic": "Preparedness against biological warfare (COVID-19), Chemical weapon threats & co"
+    },
+    {
+      "original_id": "INTERN-022",
+      "new_id": "IS-022",
+      "subject": "Internal Security",
+      "topic": "Enhancements in intelligence capabilities, Role of RAW, IB, and NIA in national "
+    },
+    {
+      "original_id": "INTERN-023",
+      "new_id": "IS-023",
+      "subject": "Internal Security",
+      "topic": "National Security Act (NSA), Unlawful Activities (Prevention) Act (UAPA), Person"
+    }
+  ]
+}
