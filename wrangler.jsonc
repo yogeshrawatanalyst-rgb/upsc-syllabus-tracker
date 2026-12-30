@@ -16,7 +16,7 @@
     {
       "binding": "DB",
       "database_name": "upsc-tracker-db",
-      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID",
+      "database_id": "b0c2f1c9-bf79-466c-ab42-dac7a1eaf2fa",
       "migrations_dir": "migrations"
     }
   ]
