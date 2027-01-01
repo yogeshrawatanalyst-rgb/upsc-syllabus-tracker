@@ -1,4 +1,5 @@
 import syllabusMeta from './syllabus_meta.json';
+import { handleBooksRequest } from './books.js';
 
 const SESSION_COOKIE = 'upsc_session';
 const SESSION_TTL_DAYS = 30;
@@ -385,6 +386,10 @@ export default {
       const user = await getSessionUser(request, env);
       if (!user) return err('Please sign in to continue.', 401);
 
+      // Books & Resources + Spaced Revisions module routes
+      const booksRes = await handleBooksRequest({ path, method, request, env, user, topicMap: TOPIC_MAP, json, err, readJson });
+      if (booksRes) return booksRes;
+
       // Single round-trip bootstrap for logged-in user
       if (path === '/api/bootstrap' && method === 'GET') {
         const [overrides, progressRows, auditCountRow] = await Promise.all([
@@ -512,6 +517,23 @@ export default {
           ).all(),
         ]);
 
+        // Pull book-covered topics safely (zero double-counting with manual progress or other books)
+        let bookCoverageRows = [];
+        try {
+          const br = await env.DB.prepare(`
+            SELECT m.user_id, m.syllabus_topic_id AS topic_id, m.coverage_kind,
+                   p.first_read, p.rev_1, p.rev_2, p.rev_3, p.last_studied_date
+            FROM book_syllabus_mappings m
+            JOIN book_items i ON i.id = m.book_item_id AND i.status = 'active'
+            JOIN books b ON b.id = i.book_id AND b.status = 'active'
+            LEFT JOIN book_item_progress p ON p.user_id = m.user_id AND p.book_item_id = m.book_item_id
+            WHERE m.match_status != 'rejected'
+          `).all();
+          bookCoverageRows = br.results || [];
+        } catch {
+          bookCoverageRows = [];
+        }
+
         const totals = getEffectiveTotals(overrides);
         const byUser = new Map();
         for (const u of usersRes.results || []) {
@@ -526,6 +548,8 @@ export default {
             completed_core_at: u.completed_core_at,
             completed_all_at: u.completed_all_at,
             last_active_at: u.last_active_at,
+            done_topics: new Set(),
+            partial_map: new Map(), // topic_id -> { total, done }
             core_done: 0,
             mains_extra_done: 0,
             opt_done: 0,
@@ -547,16 +571,42 @@ export default {
           if (!isValidOpt) continue;
           entry.total_revisions += r.revisions || 0;
           if (r.last_visited && r.last_visited > entry.last_study_date) entry.last_study_date = r.last_visited;
-          if (r.done) {
+          if (r.done) entry.done_topics.add(r.topic_id);
+        }
+
+        for (const br of bookCoverageRows) {
+          const entry = byUser.get(br.user_id);
+          if (!entry || !TOPIC_MAP[br.topic_id]) continue;
+          const active = Boolean(br.first_read || br.rev_1 || br.rev_2 || br.rev_3);
+          if (br.last_studied_date && br.last_studied_date > entry.last_study_date) entry.last_study_date = br.last_studied_date;
+          if (active) {
+            if (br.coverage_kind === 'full') entry.done_topics.add(br.topic_id);
+          }
+          if (br.coverage_kind === 'partial') {
+            const pm = entry.partial_map.get(br.topic_id) || { total: 0, done: 0 };
+            pm.total++;
+            if (active) pm.done++;
+            entry.partial_map.set(br.topic_id, pm);
+          }
+        }
+
+        for (const entry of byUser.values()) {
+          for (const [tid, pm] of entry.partial_map.entries()) {
+            if (pm.total >= 2 && pm.done >= pm.total) entry.done_topics.add(tid);
+          }
+          for (const tid of entry.done_topics) {
+            const info = TOPIC_MAP[tid];
+            if (!info) continue;
+            const cat = info[0];
             if (cat === 'c') {
               entry.core_done++;
-              const tag = overrides[r.topic_id]?.exam || info[1];
+              const tag = overrides[tid]?.exam || info[1];
               if (tag === 'P') entry.p_done++;
               else if (tag === 'M') entry.m_done++;
               else entry.pm_done++;
             } else if (cat === 'm') {
               entry.mains_extra_done++;
-            } else if (cat === 'o') {
+            } else if (cat === 'o' && entry.optional_subject_id && info[2] === entry.optional_subject_id) {
               entry.opt_done++;
             }
           }

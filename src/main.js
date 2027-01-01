@@ -16,6 +16,22 @@ import {
   tagAdminClass,
   toast,
 } from './lib/utils.js';
+import {
+  buildCoverageIndex,
+  buildRevisionQueue,
+  computeBookSummary,
+  stageBadgeClass,
+} from './lib/coverage.js';
+import {
+  renderBooksLibrary,
+  renderBookWorkspace,
+  renderRevisionsView,
+} from './books_ui.js';
+import {
+  renderBooksModal,
+  handleSpreadsheetFileSelected,
+  submitBookImport,
+} from './books_modals.js';
 
 // Pre-indexed static syllabus lookups
 const CORE_ITEMS = coreData.items;
@@ -83,7 +99,31 @@ const state = {
   adminStats: null,
   adminChangelog: null,
   adminLoading: false,
+
+  // Books & Resources module
+  booksData: null,
+  activeBookId: null,
+  bookSubTab: 'chapters',
+  bookShowArchived: false,
+  expandedBookItemIds: new Set(),
+  mappingFilter: 'all',
+  mappingSearch: '',
+  bookModal: null,
+  importPreview: null,
 };
+
+let _coverageCache = null;
+function getCoverage() {
+  if (!_coverageCache) {
+    _coverageCache = buildCoverageIndex({ booksData: state.booksData, manualProgress: state.progress });
+  }
+  return _coverageCache;
+}
+function invalidateCoverage() {
+  _coverageCache = null;
+}
+
+const ALL_TOPICS_LIST = [...CORE_ITEMS, ...MAINS_EXTRA_ITEMS, ...optionalsData.items];
 
 function isRealAdmin() {
   return state.user?.role === 'admin';
@@ -138,23 +178,39 @@ function computeStats() {
   const optItems = getUserOptionalItems();
   const allActive = [...CORE_ITEMS, ...MAINS_EXTRA_ITEMS, ...optItems];
 
+  const cov = getCoverage();
   const countSet = (items) => {
     let done = 0;
+    let partial = 0;
+    let firstRead = 0;
+    let revised = 0;
+    let pyq = 0;
+    let mastered = 0;
+    let unmapped = 0;
+    let multiSource = 0;
     let revSum = 0;
     let due = 0;
     const byTag = { P: { total: 0, done: 0 }, M: { total: 0, done: 0 }, 'P+M': { total: 0, done: 0 } };
     for (const t of items) {
       const tag = getExamTag(t);
       const p = getProg(t.id);
+      const c = cov.get(t.id);
       byTag[tag].total++;
-      if (p.done) {
+      if (!c.is_mapped) unmapped++;
+      if (c.multi_source) multiSource++;
+      if (c.is_partial) partial++;
+      if (c.is_completed) {
         done++;
         byTag[tag].done++;
         if (isNeedsRevision(t.id)) due++;
       }
+      if (c.first_read) firstRead++;
+      if (c.revised) revised++;
+      if (c.pyq_done) pyq++;
+      if (c.mastered) mastered++;
       revSum += p.revisions || 0;
     }
-    return { total: items.length, done, revSum, due, byTag };
+    return { total: items.length, done, partial, firstRead, revised, pyq, mastered, unmapped, multiSource, revSum, due, byTag };
   };
 
   const overall = countSet(allActive);
@@ -173,13 +229,18 @@ function computeStats() {
 function getFilteredTrackerItems() {
   const base = getActiveScopeTopics();
   const q = state.search.trim().toLowerCase();
+  const cov = getCoverage();
   return base.filter((t) => {
     if (state.selectedSubject !== 'ALL' && t.subject !== state.selectedSubject) return false;
     const tag = getExamTag(t);
     if (state.examFilter !== 'ALL' && tag !== state.examFilter) return false;
     const p = getProg(t.id);
-    if (state.statusFilter === 'DONE' && !p.done) return false;
-    if (state.statusFilter === 'PENDING' && p.done) return false;
+    const c = cov.get(t.id);
+    if (state.statusFilter === 'DONE' && !c.is_completed) return false;
+    if (state.statusFilter === 'PENDING' && c.is_completed) return false;
+    if (state.statusFilter === 'PARTIAL' && !c.is_partial) return false;
+    if (state.statusFilter === 'UNMAPPED' && c.is_mapped) return false;
+    if (state.statusFilter === 'MULTI' && !c.multi_source) return false;
     if (state.statusFilter === 'DUE' && !isNeedsRevision(t.id)) return false;
     if (q) {
       const hay = `${t.subject} ${t.section} ${t.main_topic} ${t.sub_topic || ''} ${t.topic} ${p.notes || ''}`.toLowerCase();
@@ -196,6 +257,7 @@ const EDITION_LABEL = (coreData.source || 'IAS 2026-27 Edition').trim();
 // Rendering
 // =========================================================================
 function render() {
+  invalidateCoverage();
   const app = document.getElementById('app');
   if (state.loading) {
     app.innerHTML = `<div class="loading-screen"><div class="spinner"></div><span>Loading UPSC Syllabus Tracker…</span></div>`;
@@ -208,6 +270,9 @@ function render() {
 
   let bodyHtml = '';
   if (state.view === 'tracker') bodyHtml = renderTracker();
+  else if (state.view === 'books') bodyHtml = renderBooksLibrary(state);
+  else if (state.view === 'book') bodyHtml = renderBookWorkspace(state, ALL_TOPIC_BY_ID, getCoverage());
+  else if (state.view === 'revisions') bodyHtml = renderRevisionsView(state, ALL_TOPIC_BY_ID);
   else if (state.view === 'leaderboard') bodyHtml = renderLeaderboard();
   else if (state.view === 'optional') bodyHtml = renderOptionalSelector();
   else if (state.view === 'admin' && isEffectiveAdmin()) bodyHtml = renderAdmin();
@@ -232,6 +297,9 @@ function renderTopbar() {
   const showAdmin = isEffectiveAdmin();
   const realAdmin = isRealAdmin();
   const themeIcon = getTheme() === 'dark' ? icons.sun : icons.moon;
+  const revDueCount = state.booksData
+    ? buildRevisionQueue({ booksData: state.booksData, topicById: ALL_TOPIC_BY_ID, todayStr: todayISO() }).queue.filter((q) => q.is_due).length
+    : 0;
   return `
     <header class="topbar">
       <div class="topbar-left">
@@ -242,6 +310,12 @@ function renderTopbar() {
         <nav class="topnav" aria-label="Main navigation">
           <button class="nav-btn ${state.view === 'tracker' ? 'active' : ''}" data-action="nav" data-view="tracker" type="button">
             ${icons.list}<span>Syllabus</span>
+          </button>
+          <button class="nav-btn ${state.view === 'books' || state.view === 'book' ? 'active' : ''}" data-action="nav" data-view="books" type="button">
+            ${icons.layers}<span>Books &amp; Resources</span>
+          </button>
+          <button class="nav-btn ${state.view === 'revisions' ? 'active' : ''}" data-action="nav" data-view="revisions" type="button">
+            ${icons.repeat}<span>Revisions</span>${revDueCount > 0 ? `<span class="badge-count">${revDueCount}</span>` : ''}
           </button>
           <button class="nav-btn ${state.view === 'leaderboard' ? 'active' : ''}" data-action="nav" data-view="leaderboard" type="button">
             ${icons.trophy}<span>Leaderboard</span>
@@ -371,7 +445,7 @@ function renderTracker() {
   for (const t of scopeTopics) {
     const entry = subjStats.get(t.subject) || { total: 0, done: 0 };
     entry.total++;
-    if (getProg(t.id).done) entry.done++;
+    if (getCoverage().get(t.id).is_completed) entry.done++;
     subjStats.set(t.subject, entry);
   }
   const orderedSubjects = [];
@@ -392,13 +466,13 @@ function renderTracker() {
     const secKey = `${t.subject}|||${t.section}`;
     const secT = sectionTotals.get(secKey) || { total: 0, done: 0 };
     secT.total++;
-    if (getProg(t.id).done) secT.done++;
+    if (getCoverage().get(t.id).is_completed) secT.done++;
     sectionTotals.set(secKey, secT);
 
     const grpKey = `${secKey}|||${t.main_topic}`;
     const grpT = groupTotals.get(grpKey) || { total: 0, done: 0 };
     grpT.total++;
-    if (getProg(t.id).done) grpT.done++;
+    if (getCoverage().get(t.id).is_completed) grpT.done++;
     groupTotals.set(grpKey, grpT);
   }
 
@@ -431,6 +505,9 @@ function renderTracker() {
 
   const allGroupsCollapsed = sections.length > 0 && sections.every((s) => s.groups.every((g) => state.collapsedGroups.has(g.key)));
 
+  const activeBook = (state.booksData?.books || []).find((b) => b.status !== 'archived');
+  const activeBookSum = activeBook ? computeBookSummary(activeBook, state.booksData.items || [], state.booksData.item_progress || {}) : null;
+
   return `
     <div class="page-head">
       <div>
@@ -443,10 +520,25 @@ function renderTracker() {
       </div>
     </div>
 
+    ${activeBook && activeBookSum?.next_chapter ? `
+      <div class="continue-card">
+        <div>
+          <div class="continue-kicker">Continue Studying · ${esc(activeBook.author || activeBook.title)}</div>
+          <h2>${activeBookSum.next_chapter.seq_number ? `${activeBookSum.next_chapter.seq_number}. ` : ''}${esc(activeBookSum.next_chapter.title)}</h2>
+          <p>${activeBookSum.first_read}/${activeBookSum.total_chapters} chapters read · Completing a chapter updates linked syllabus topics automatically.</p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-primary btn-sm" data-action="toggle-book-dim" data-item-id="${esc(activeBookSum.next_chapter.id)}" data-field="first_read" type="button">Mark 1st Read Done</button>
+          <button class="btn btn-sm" data-action="open-book" data-book-id="${esc(activeBook.id)}" type="button">Open Book</button>
+        </div>
+      </div>
+    ` : ''}
+
     <section class="kpi-grid" aria-label="Progress summary">
       <div class="kpi-card">
-        <div class="kpi-label"><span>Overall</span><span>${pct(stats.overall.done, stats.overall.total)}%</span></div>
+        <div class="kpi-label"><span>Unique Coverage</span><span>${pct(stats.overall.done, stats.overall.total)}%</span></div>
         <div class="kpi-value">${stats.overall.done}<span style="font-size:13.5px;color:var(--ink-muted);font-weight:400"> / ${stats.overall.total}</span></div>
+        <div class="kpi-sub">${stats.overall.partial} partial · ${stats.overall.multiSource} multi-source</div>
         <div class="bar"><div class="bar-fill" style="width:${pct(stats.overall.done, stats.overall.total)}%"></div></div>
       </div>
       <button class="kpi-card clickable" data-action="quick-exam" data-exam="P" type="button">
@@ -462,14 +554,14 @@ function renderTracker() {
         <div class="bar"><div class="bar-fill" style="width:${pct(stats.mainsDone, stats.mainsTotal)}%"></div></div>
       </button>
       <div class="kpi-card">
-        <div class="kpi-label"><span>Revisions</span><span>Logged</span></div>
-        <div class="kpi-value">${stats.overall.revSum}</div>
-        <div class="kpi-sub">P: ${stats.core.byTag.P.done}/${stats.core.byTag.P.total} · M: ${stats.core.byTag.M.done}/${stats.core.byTag.M.total} · P+M: ${stats.core.byTag['P+M'].done}/${stats.core.byTag['P+M'].total}</div>
+        <div class="kpi-label"><span>Dimensions</span><span>Unique</span></div>
+        <div class="kpi-value">${stats.overall.firstRead}</div>
+        <div class="kpi-sub">Rev: ${stats.overall.revised} · PYQ: ${stats.overall.pyq} · Mastered: ${stats.overall.mastered}</div>
       </div>
-      <button class="kpi-card clickable" data-action="quick-due" type="button">
-        <div class="kpi-label"><span>Needs Revision</span><span>&ge;${state.revThresholdDays}d</span></div>
-        <div class="kpi-value">${stats.overall.due}</div>
-        <div class="kpi-sub">Tap to review overdue</div>
+      <button class="kpi-card clickable" data-action="set-status-filter" data-status="UNMAPPED" type="button">
+        <div class="kpi-label"><span>Unmapped</span><span>Core + Opt</span></div>
+        <div class="kpi-value">${stats.overall.unmapped}</div>
+        <div class="kpi-sub">Tap to view unmapped topics</div>
       </button>
     </section>
 
@@ -501,9 +593,9 @@ function renderTracker() {
           <button class="subject-item ${state.selectedSubject === 'ALL' ? 'active' : ''}" data-action="select-subject" data-subject="ALL" type="button">
             <div class="subject-item-top">
               <span class="subject-item-name">All Subjects</span>
-              <span class="subject-item-meta">${scopeTopics.filter((t) => getProg(t.id).done).length}/${scopeTopics.length}</span>
+              <span class="subject-item-meta">${scopeTopics.filter((t) => getCoverage().get(t.id).is_completed).length}/${scopeTopics.length}</span>
             </div>
-            <div class="bar"><div class="bar-fill" style="width:${pct(scopeTopics.filter((t) => getProg(t.id).done).length, scopeTopics.length)}%"></div></div>
+            <div class="bar"><div class="bar-fill" style="width:${pct(scopeTopics.filter((t) => getCoverage().get(t.id).is_completed).length, scopeTopics.length)}%"></div></div>
           </button>
           <div class="subject-divider"></div>
           ${orderedSubjects.map((name) => {
@@ -542,8 +634,11 @@ function renderTracker() {
                 <div class="pill-group" role="group" aria-label="Filter by status">
                   <button class="pill-btn ${state.statusFilter === 'ALL' ? 'active' : ''}" data-action="set-status-filter" data-status="ALL" type="button">All</button>
                   <button class="pill-btn ${state.statusFilter === 'PENDING' ? 'active' : ''}" data-action="set-status-filter" data-status="PENDING" type="button">Pending</button>
+                  <button class="pill-btn ${state.statusFilter === 'PARTIAL' ? 'active' : ''}" data-action="set-status-filter" data-status="PARTIAL" type="button">Partial</button>
                   <button class="pill-btn ${state.statusFilter === 'DONE' ? 'active' : ''}" data-action="set-status-filter" data-status="DONE" type="button">Done</button>
                   <button class="pill-btn ${state.statusFilter === 'DUE' ? 'active' : ''}" data-action="set-status-filter" data-status="DUE" type="button">Needs Revision</button>
+                  <button class="pill-btn ${state.statusFilter === 'UNMAPPED' ? 'active' : ''}" data-action="set-status-filter" data-status="UNMAPPED" type="button">Unmapped</button>
+                  <button class="pill-btn ${state.statusFilter === 'MULTI' ? 'active' : ''}" data-action="set-status-filter" data-status="MULTI" type="button">Multi-source</button>
                 </div>
                 <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink-muted);">
                   Due after
@@ -635,26 +730,38 @@ function renderTracker() {
 
 function renderTopicRow(t) {
   const p = getProg(t.id);
+  const cov = getCoverage().get(t.id);
   const tag = getExamTag(t);
   const due = isNeedsRevision(t.id);
   const age = daysSince(p.last_visited);
   const canEditTag = isEffectiveAdmin();
   const noteOpen = state.openNoteIds.has(t.id);
   const isOverridden = Boolean(state.overrides[t.id]);
+  const visuallyDone = cov.is_completed;
+  const bookSources = cov.sources.filter((s) => s.type === 'book');
 
   return `
-    <article class="topic-row ${p.done ? 'is-done' : ''}" data-topic-id="${esc(t.id)}">
+    <article class="topic-row ${visuallyDone ? 'is-done' : ''}" data-topic-id="${esc(t.id)}">
       <div class="topic-main">
-        <button class="checkbox-btn ${p.done ? 'checked' : ''}" data-action="toggle-done" data-id="${esc(t.id)}" type="button" aria-label="Mark ${esc(t.topic)} as ${p.done ? 'incomplete' : 'complete'}">
-          ${p.done ? icons.check : ''}
+        <button class="checkbox-btn ${p.done ? 'checked' : (visuallyDone ? 'checked' : '')}" data-action="toggle-done" data-id="${esc(t.id)}" type="button" aria-label="Mark ${esc(t.topic)} as ${p.done ? 'incomplete' : 'complete'}" title="${bookSources.length && !p.done ? 'Synced from Books & Resources (click to also save manual mark)' : ''}">
+          ${visuallyDone ? icons.check : ''}
         </button>
 
         <div class="topic-body">
           <div class="topic-text">${esc(t.topic)}</div>
-          ${(due || (canEditTag && isOverridden)) ? `
+          ${(cov.stage !== 'Not Started' || due || bookSources.length || cov.all_links.length || (canEditTag && isOverridden)) ? `
             <div class="topic-status-line">
+              ${cov.stage !== 'Not Started' ? `<span class="cov-pill ${stageBadgeClass(cov.stage)}">${esc(cov.stage)}</span>` : ''}
               ${due ? `<span class="tag-due" title="${age !== null ? `Last visited ${age} days ago` : 'No visit date recorded'}">Needs revision${age !== null ? ` · ${age}d` : ''}</span>` : ''}
               ${canEditTag && isOverridden ? `<span class="edited-hint">Tag updated by admin</span>` : ''}
+              ${cov.all_links.length > 0 ? `<button class="source-link" data-action="open-topic-sources" data-topic-id="${esc(t.id)}" type="button">${cov.all_links.length} book link${cov.all_links.length === 1 ? '' : 's'}</button>` : ''}
+            </div>
+          ` : ''}
+          ${bookSources.length ? `
+            <div class="source-line">
+              <span>Studied from:</span>
+              ${bookSources.map((s) => `<button class="source-link" data-action="jump-to-book-item" data-book-id="${esc(s.book_id)}" data-item-id="${esc(s.item_id)}" type="button">${esc(s.book_short)} — ${esc(s.chapter_title)}</button>`).join('')}
+              ${cov.multi_source ? `<span class="lb-sub">· counted once</span>` : ''}
             </div>
           ` : ''}
           ${p.notes && !noteOpen ? `<div class="topic-note-preview">${esc(p.notes)}</div>` : ''}
@@ -1184,6 +1291,10 @@ function renderAdminUsers() {
 
 function renderModal() {
   const root = document.getElementById('modal-root');
+  if (state.bookModal) {
+    root.innerHTML = renderBooksModal(state, ALL_TOPIC_BY_ID, ALL_TOPICS_LIST, getCoverage());
+    return;
+  }
   if (!state.optPreviewId) {
     root.innerHTML = '';
     return;
@@ -1370,9 +1481,13 @@ document.addEventListener('click', async (ev) => {
     await api.logout().catch(() => {});
     state.user = null;
     state.progress = {};
+    state.booksData = null;
+    state.activeBookId = null;
+    state.bookModal = null;
     state.lbData = null;
     state.view = 'tracker';
     state.viewAsUser = false;
+    invalidateCoverage();
     render();
     return;
   }
@@ -1787,9 +1902,290 @@ document.addEventListener('submit', async (ev) => {
 
 // Escape closes modal
 document.addEventListener('keydown', (ev) => {
-  if (ev.key === 'Escape' && state.optPreviewId) {
-    state.optPreviewId = null;
+  if (ev.key === 'Escape') {
+    if (state.bookModal) { state.bookModal = null; state.importPreview = null; renderModal(); }
+    else if (state.optPreviewId) { state.optPreviewId = null; renderModal(); }
+  }
+});
+
+// =========================================================================
+// Books & Resources, Mapping Review & Spaced Revisions Events
+// =========================================================================
+document.addEventListener('click', async (ev) => {
+  const el = ev.target.closest('[data-action]');
+  if (!el) return;
+  const a = el.dataset.action;
+
+  if (a === 'close-book-modal' || (a === 'close-book-modal-bg' && ev.target === el)) {
+    state.bookModal = null;
+    state.importPreview = null;
     renderModal();
+    return;
+  }
+  if (a === 'toggle-archived-books') { state.bookShowArchived = !state.bookShowArchived; render(); return; }
+  if (a === 'open-add-book') { state.bookModal = { type: 'add-book' }; renderModal(); return; }
+  if (a === 'quick-add-book') {
+    state.bookModal = { type: 'add-book', presetTitle: el.dataset.title, presetSubject: el.dataset.subject };
+    renderModal();
+    return;
+  }
+  if (a === 'open-edit-book') { state.bookModal = { type: 'edit-book', bookId: el.dataset.bookId }; renderModal(); return; }
+  if (a === 'open-book') { state.activeBookId = el.dataset.bookId; state.bookSubTab = 'chapters'; state.view = 'book'; render(); window.scrollTo({ top: 0 }); return; }
+  if (a === 'back-to-books') { state.view = 'books'; render(); return; }
+  if (a === 'book-subtab') { state.bookSubTab = el.dataset.tab; render(); return; }
+  if (a === 'mapping-filter') { state.mappingFilter = el.dataset.filter; render(); return; }
+  if (a === 'open-add-section') { state.bookModal = { type: 'add-section', bookId: el.dataset.bookId }; renderModal(); return; }
+  if (a === 'open-add-chapter') { state.bookModal = { type: 'add-chapter', bookId: el.dataset.bookId }; renderModal(); return; }
+  if (a === 'open-add-subtopic') { state.bookModal = { type: 'add-subtopic', bookId: el.dataset.bookId, parentId: el.dataset.parentId }; renderModal(); return; }
+  if (a === 'open-rename-chapter') { state.bookModal = { type: 'rename-chapter', itemId: el.dataset.itemId }; renderModal(); return; }
+  if (a === 'open-add-mapping') { state.mappingSearch = ''; state.bookModal = { type: 'add-mapping', itemId: el.dataset.itemId }; renderModal(); return; }
+  if (a === 'open-topic-sources') { state.bookModal = { type: 'topic-sources', topicId: el.dataset.topicId }; renderModal(); return; }
+  if (a === 'open-import-modal') { state.importPreview = null; state.bookModal = { type: 'import-book', bookId: el.dataset.bookId }; renderModal(); return; }
+  if (a === 'open-rev-settings') { state.bookModal = { type: 'rev-settings' }; renderModal(); return; }
+  if (a === 'toggle-book-expand') {
+    const id = el.dataset.itemId;
+    if (state.expandedBookItemIds.has(id)) state.expandedBookItemIds.delete(id);
+    else state.expandedBookItemIds.add(id);
+    render();
+    return;
+  }
+  if (a === 'jump-to-book-item') {
+    state.bookModal = null;
+    state.activeBookId = el.dataset.bookId;
+    state.bookSubTab = 'chapters';
+    state.expandedBookItemIds.add(el.dataset.itemId);
+    state.view = 'book';
+    render();
+    return;
+  }
+  if (a === 'jump-to-topic') {
+    const t = ALL_TOPIC_BY_ID.get(el.dataset.topicId);
+    if (!t) return;
+    state.bookModal = null;
+    state.view = 'tracker';
+    state.scope = t.category === 'core' ? 'core' : 'all';
+    state.selectedSubject = t.subject;
+    state.search = t.main_topic;
+    state.examFilter = 'ALL';
+    state.statusFilter = 'ALL';
+    state.collapsedSections.clear();
+    state.collapsedGroups.clear();
+    render();
+    return;
+  }
+  if (a === 'delete-book') {
+    if (!confirm('Delete this book and all its chapters/mappings? Manual syllabus progress is preserved.')) return;
+    try {
+      await api.deleteBook(el.dataset.bookId);
+      state.bookModal = null;
+      if (state.activeBookId === el.dataset.bookId) { state.activeBookId = null; state.view = 'books'; }
+      await reloadBooks();
+      toast('Book deleted');
+      render();
+    } catch (e) { toast(e.message || 'Delete failed.'); }
+    return;
+  }
+  if (a === 'delete-chapter') {
+    if (!confirm('Delete this chapter from the book?')) return;
+    try {
+      await api.deleteBookItem(el.dataset.itemId);
+      await reloadBooks();
+      toast('Chapter deleted');
+      render();
+    } catch (e) { toast(e.message || 'Delete failed.'); }
+    return;
+  }
+  if (a === 'move-chapter') {
+    const id = el.dataset.itemId;
+    const dir = parseInt(el.dataset.dir, 10) || 0;
+    const chapters = (state.booksData?.items || []).filter((i) => i.book_id === state.activeBookId && !i.parent_item_id && i.status !== 'archived');
+    const idx = chapters.findIndex((c) => c.id === id);
+    const swapIdx = idx + dir;
+    if (idx < 0 || swapIdx < 0 || swapIdx >= chapters.length) return;
+    const tmp = chapters[idx]; chapters[idx] = chapters[swapIdx]; chapters[swapIdx] = tmp;
+    try {
+      await api.reorderBookItems(state.activeBookId, chapters.map((c) => c.id));
+      await reloadBooks();
+      render();
+    } catch (e) { toast(e.message || 'Reorder failed.'); }
+    return;
+  }
+  if (a === 'toggle-book-dim') {
+    const itemId = el.dataset.itemId;
+    const field = el.dataset.field;
+    if (!state.booksData) return;
+    const prev = state.booksData.item_progress[itemId] || {};
+    const nextVal = !prev[field];
+    const optimistic = { ...prev, [field]: nextVal };
+    if (nextVal && !optimistic.last_studied_date) optimistic.last_studied_date = todayISO();
+    state.booksData.item_progress[itemId] = optimistic;
+    state.lbData = null; // keep leaderboard fresh
+    render();
+    try {
+      const res = await api.saveBookItemProgress(itemId, { [field]: nextVal });
+      state.booksData.item_progress[itemId] = res.progress;
+      if (field === 'first_read' && nextVal) toast('Synced live to Main Syllabus & Revisions');
+      render();
+    } catch (e) {
+      state.booksData.item_progress[itemId] = prev;
+      render();
+      toast(e.message || 'Failed to save progress.');
+    }
+    return;
+  }
+  if (a === 'mark-rev-from-queue') {
+    const itemId = el.dataset.itemId;
+    const step = parseInt(el.dataset.revStep, 10) || 1;
+    const field = step === 1 ? 'rev_1' : step === 2 ? 'rev_2' : 'rev_3';
+    try {
+      const res = await api.saveBookItemProgress(itemId, { [field]: true });
+      state.booksData.item_progress[itemId] = res.progress;
+      toast(`Marked ${field.replace('rev_', 'R')} complete — next interval scheduled!`);
+      render();
+    } catch (e) { toast(e.message || 'Update failed.'); }
+    return;
+  }
+  if (a === 'save-book-note') {
+    const itemId = el.dataset.itemId;
+    const inp = document.getElementById(`bnote-${itemId}`);
+    const personal_notes = inp ? inp.value.trim() : '';
+    try {
+      const res = await api.saveBookItemProgress(itemId, { personal_notes });
+      state.booksData.item_progress[itemId] = res.progress;
+      toast('Chapter note saved');
+      render();
+    } catch (e) { toast(e.message || 'Note save failed.'); }
+    return;
+  }
+  if (a === 'confirm-add-mapping') {
+    const itemId = el.dataset.itemId;
+    const topicId = el.dataset.topicId;
+    const kind = document.getElementById('map-coverage-kind')?.value || 'full';
+    try {
+      await api.saveMapping(itemId, { syllabus_topic_id: topicId, coverage_kind: kind, match_status: 'manual' });
+      state.bookModal = null;
+      await reloadBooks();
+      toast('Syllabus topic linked!');
+      render();
+    } catch (e) { toast(e.message || 'Could not link topic.'); }
+    return;
+  }
+  if (a === 'delete-mapping') {
+    try {
+      await api.deleteMapping(el.dataset.mappingId);
+      await reloadBooks();
+      toast('Link removed');
+      render();
+    } catch (e) { toast(e.message || 'Could not remove link.'); }
+    return;
+  }
+  if (a === 'confirm-import-book') {
+    await submitBookImport(el.dataset.bookId, state, reloadBooks, render);
+    return;
+  }
+});
+
+document.addEventListener('change', async (ev) => {
+  const el = ev.target;
+  if (el.id === 'book-import-file') {
+    await handleSpreadsheetFileSelected(el.files?.[0], el.dataset.bookId, state, ALL_TOPICS_LIST, render);
+    return;
+  }
+  const a = el.dataset?.action;
+  if (a === 'set-book-confidence') {
+    try {
+      const res = await api.saveBookItemProgress(el.dataset.itemId, { confidence: el.value });
+      state.booksData.item_progress[el.dataset.itemId] = res.progress;
+      render();
+    } catch (e) { toast(e.message || 'Could not update confidence.'); }
+  } else if (a === 'set-book-date') {
+    try {
+      const res = await api.saveBookItemProgress(el.dataset.itemId, { last_studied_date: el.value });
+      state.booksData.item_progress[el.dataset.itemId] = res.progress;
+      render();
+    } catch (e) { toast(e.message || 'Could not update date.'); }
+  }
+});
+
+let mapSearchTimer = null;
+document.addEventListener('input', (ev) => {
+  if (ev.target.id === 'map-topic-search') {
+    state.mappingSearch = ev.target.value;
+    clearTimeout(mapSearchTimer);
+    mapSearchTimer = setTimeout(() => {
+      const pos = ev.target.selectionStart;
+      renderModal();
+      const next = document.getElementById('map-topic-search');
+      if (next) { next.focus(); try { next.setSelectionRange(pos, pos); } catch {} }
+    }, 100);
+  }
+});
+
+document.addEventListener('submit', async (ev) => {
+  const form = ev.target;
+  if (form.id === 'book-form') {
+    ev.preventDefault();
+    const fd = new FormData(form);
+    const payload = {
+      title: String(fd.get('title') || '').trim(),
+      author: String(fd.get('author') || '').trim(),
+      subject: String(fd.get('subject') || 'Polity'),
+      subtitle: String(fd.get('subtitle') || '').trim(),
+    };
+    if (form.dataset.mode === 'edit') payload.status = String(fd.get('status') || 'active');
+    try {
+      if (form.dataset.mode === 'edit') await api.updateBook(form.dataset.bookId, payload);
+      else await api.createBook(payload);
+      state.bookModal = null;
+      await reloadBooks();
+      toast(form.dataset.mode === 'edit' ? 'Book updated' : 'Book added!');
+      render();
+    } catch (e) { toast(e.message || 'Could not save book.'); }
+  } else if (form.id === 'section-form') {
+    ev.preventDefault();
+    const fd = new FormData(form);
+    try {
+      await api.createBookSection(form.dataset.bookId, {
+        code: String(fd.get('code') || '').trim(),
+        title: String(fd.get('title') || '').trim(),
+        checkpoint_text: String(fd.get('checkpoint_text') || '').trim(),
+      });
+      state.bookModal = null;
+      await reloadBooks();
+      toast('Section added');
+      render();
+    } catch (e) { toast(e.message || 'Could not add section.'); }
+  } else if (form.id === 'chapter-form') {
+    ev.preventDefault();
+    const fd = new FormData(form);
+    const mode = form.dataset.mode;
+    const payload = {
+      title: String(fd.get('title') || '').trim(),
+      exam_note: String(fd.get('exam_note') || '').trim(),
+    };
+    if (fd.has('section_id')) payload.section_id = String(fd.get('section_id') || '') || null;
+    try {
+      if (mode === 'rename-chapter') await api.updateBookItem(form.dataset.itemId, payload);
+      else {
+        if (mode === 'add-subtopic') payload.parent_item_id = form.dataset.parentId;
+        await api.createBookItem(form.dataset.bookId, payload);
+      }
+      state.bookModal = null;
+      await reloadBooks();
+      toast(mode === 'rename-chapter' ? 'Saved (all mappings & history kept!)' : 'Added!');
+      render();
+    } catch (e) { toast(e.message || 'Could not save.'); }
+  } else if (form.id === 'rev-settings-form') {
+    ev.preventDefault();
+    const raw = String(new FormData(form).get('intervals') || '');
+    const intervals = raw.split(/[\s,]+/).map((n) => parseInt(n, 10)).filter((n) => n >= 1 && n <= 365);
+    try {
+      const res = await api.saveRevisionSettings(intervals);
+      state.booksData.revision_intervals = res.revision_intervals;
+      state.bookModal = null;
+      toast('Revision intervals updated');
+      render();
+    } catch (e) { toast(e.message || 'Invalid intervals.'); }
   }
 });
 

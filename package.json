@@ -16,5 +16,8 @@
   "devDependencies": {
     "vite": "^6.0.0",
     "wrangler": "^4.0.0"
+  },
+  "dependencies": {
+    "xlsx": "^0.18.5"
   }
 }

@@ -1,0 +1,191 @@
+{
+  "template_key": "laxmikanth-mission-2027",
+  "title": "M. Laxmikanth — Indian Polity",
+  "author": "M. Laxmikanth",
+  "subject": "Polity",
+  "subtitle": "Mission 2027 · Preferred Study Sequence",
+  "sections": [
+    { "key": "s1", "code": "01", "title": "THE EXECUTIVE", "checkpoint_text": "CHECKPOINT / Revise all eight topics once before moving ahead." },
+    { "key": "s2", "code": "02", "title": "PARLIAMENT, COURTS & ELECTIONS", "checkpoint_text": "" },
+    { "key": "s3", "code": "03", "title": "CONSTITUTIONAL FOUNDATIONS", "checkpoint_text": "" },
+    { "key": "s4", "code": "04", "title": "LOCAL GOVERNMENT", "checkpoint_text": "" },
+    { "key": "s5", "code": "05", "title": "SPECIAL AREAS", "checkpoint_text": "" },
+    { "key": "s6", "code": "06", "title": "PARLIAMENTARY INSTITUTIONS", "checkpoint_text": "" },
+    { "key": "s7", "code": "07", "title": "BODIES & OTHER DIMENSIONS", "checkpoint_text": "" },
+    { "key": "s8", "code": "08", "title": "FINISH THE BOOK", "checkpoint_text": "" }
+  ],
+  "chapters": [
+    { "key": "lx-01", "seq": 1, "sec": "s1", "title": "President", "exam_note": "", "maps": [
+      { "topic_id": "POLITY-039", "kind": "full", "status": "approved", "note": "" },
+      { "topic_id": "POLITY-040", "kind": "full", "status": "approved", "note": "" },
+      { "topic_id": "POLITY-041", "kind": "full", "status": "approved", "note": "" }
+    ]},
+    { "key": "lx-02", "seq": 2, "sec": "s1", "title": "Vice-President", "exam_note": "", "maps": [
+      { "topic_id": "POLITY-042", "kind": "full", "status": "approved", "note": "" }
+    ]},
+    { "key": "lx-03", "seq": 3, "sec": "s1", "title": "Governor", "exam_note": "", "maps": [
+      { "topic_id": "POLITY-062", "kind": "full", "status": "approved", "note": "" },
+      { "topic_id": "POLITY-036", "kind": "partial", "status": "approved", "note": "Governor appointment aspect only" }
+    ]},
+    { "key": "lx-04", "seq": 4, "sec": "s1", "title": "Emergency Provisions", "exam_note": "", "maps": [
+      { "topic_id": "POLITY-035", "kind": "full", "status": "approved", "note": "" },
+      { "topic_id": "POLITY-040", "kind": "partial", "status": "approved", "note": "Emergency powers slice" }
+    ]},
+    { "key": "lx-05", "seq": 5, "sec": "s1", "title": "Prime Minister", "exam_note": "", "maps": [
+      { "topic_id": "POLITY-043", "kind": "full", "status": "approved", "note": "" }
+    ]},
+    { "key": "lx-06", "seq": 6, "sec": "s1", "title": "Central Council of Ministers", "exam_note": "", "maps": [
+      { "topic_id": "POLITY-044", "kind": "full", "status": "approved", "note": "" }
+    ]},
+    { "key": "lx-07", "seq": 7, "sec": "s1", "title": "Chief Minister", "exam_note": "", "maps": [
+      { "topic_id": "POLITY-063", "kind": "partial", "status": "approved", "note": "Completes CM & State CoM together with State Council of Ministers" }
+    ]},
+    { "key": "lx-08", "seq": 8, "sec": "s1", "title": "State Council of Ministers", "exam_note": "", "maps": [
+      { "topic_id": "POLITY-063", "kind": "partial", "status": "approved", "note": "Completes CM & State CoM together with Chief Minister" }
+    ]},
+    { "key": "lx-09", "seq": 9, "sec": "s2", "title": "Parliamentary System", "exam_note": "", "maps": [
+      { "topic_id": "POLITY-008", "kind": "full", "status": "approved", "note": "" },
+      { "topic_id": "POLITY-010", "kind": "full", "status": "approved", "note": "" },
+      { "topic_id": "POLITY-009", "kind": "partial", "status": "approved", "note": "Comparison aspect" }
+    ]},
+    { "key": "lx-10", "seq": 10, "sec": "s2", "title": "Parliament", "exam_note": "", "maps": [
+      { "topic_id": "POLITY-046", "kind": "full", "status": "approved", "note": "" },
+      { "topic_id": "POLITY-047", "kind": "full", "status": "approved", "note": "" },
+      { "topic_id": "POLITY-048", "kind": "full", "status": "approved", "note": "" },
+      { "topic_id": "POLITY-049", "kind": "partial", "status": "approved", "note": "Needs Parliamentary Committees for full coverage" },
+      { "topic_id": "POLITY-026", "kind": "partial", "status": "approved", "note": "Law-making procedure" }
+    ]},
+    { "key": "lx-11", "seq": 11, "sec": "s2", "title": "Cabinet Committees", "exam_note": "", "maps": [
+      { "topic_id": "POLITY-044", "kind": "partial", "status": "ambiguous", "note": "No standalone Cabinet Committees topic in main syllabus — partial link to Council of Ministers" }
+    ]},
+    { "key": "lx-12", "seq": 12, "sec": "s2", "title": "State Legislature", "exam_note": "", "maps": [
+      { "topic_id": "POLITY-065", "kind": "full", "status": "approved", "note": "" },
+      { "topic_id": "POLITY-066", "kind": "full", "status": "approved", "note": "" }
+    ]},
+    { "key": "lx-13", "seq": 13, "sec": "s2", "title": "Comptroller and Auditor General of India", "exam_note": "", "maps": [
+      { "topic_id": "POLITY-061", "kind": "full", "status": "approved", "note": "" },
+      { "topic_id": "GOVERN-019", "kind": "partial", "status": "approved", "note": "CAG half (completes with Election Commission)" }
+    ]},
+    { "key": "lx-14", "seq": 14, "sec": "s2", "title": "Supreme Court", "exam_note": "", "maps": [
+      { "topic_id": "POLITY-050", "kind": "full", "status": "approved", "note": "" },
+      { "topic_id": "POLITY-052", "kind": "full", "status": "approved", "note": "" },
+      { "topic_id": "POLITY-053", "kind": "partial", "status": "approved", "note": "Collegium / Judicial Review aspects" }
+    ]},
+    { "key": "lx-15", "seq": 15, "sec": "s2", "title": "High Court + Judicial Review + Judicial Activism + PIL", "exam_note": "", "subtopics": [
+      { "key": "lx-15a", "title": "High Court", "maps": [{ "topic_id": "POLITY-051", "kind": "partial", "status": "approved", "note": "High Court slice" }] },
+      { "key": "lx-15b", "title": "Judicial Review", "maps": [{ "topic_id": "POLITY-028", "kind": "partial", "status": "approved", "note": "Judicial Review slice" }, { "topic_id": "POLITY-053", "kind": "partial", "status": "approved", "note": "" }] },
+      { "key": "lx-15c", "title": "Judicial Activism", "maps": [{ "topic_id": "POLITY-053", "kind": "partial", "status": "approved", "note": "" }] },
+      { "key": "lx-15d", "title": "Public Interest Litigation (PIL)", "maps": [{ "topic_id": "POLITY-053", "kind": "partial", "status": "approved", "note": "" }] }
+    ], "maps": [
+      { "topic_id": "POLITY-051", "kind": "partial", "status": "approved", "note": "High Court slice" },
+      { "topic_id": "POLITY-053", "kind": "partial", "status": "approved", "note": "Judicial Review / Activism / PIL" },
+      { "topic_id": "POLITY-028", "kind": "partial", "status": "approved", "note": "Judicial Review" }
+    ]},
+    { "key": "lx-16", "seq": 16, "sec": "s2", "title": "Tribunals", "exam_note": "", "maps": [
+      { "topic_id": "POLITY-058", "kind": "full", "status": "approved", "note": "" },
+      { "topic_id": "POLITY-051", "kind": "partial", "status": "approved", "note": "Tribunals slice" },
+      { "topic_id": "GOVERN-023", "kind": "partial", "status": "approved", "note": "Tribunals slice" }
+    ]},
+    { "key": "lx-17", "seq": 17, "sec": "s2", "title": "Subordinate Courts", "exam_note": "", "maps": [
+      { "topic_id": "POLITY-051", "kind": "partial", "status": "approved", "note": "Completes POLITY-051 with High Court & Tribunals" },
+      { "topic_id": "POLITY-059", "kind": "partial", "status": "approved", "note": "Lower courts / Lok Adalat / Gram Nyayalayas" }
+    ]},
+    { "key": "lx-18", "seq": 18, "sec": "s2", "title": "Attorney General of India", "exam_note": "", "maps": [
+      { "topic_id": "POLITY-045", "kind": "full", "status": "approved", "note": "" }
+    ]},
+    { "key": "lx-19", "seq": 19, "sec": "s2", "title": "Advocate General of State", "exam_note": "", "maps": [
+      { "topic_id": "POLITY-064", "kind": "full", "status": "approved", "note": "" }
+    ]},
+    { "key": "lx-20", "seq": 20, "sec": "s2", "title": "UPSC", "exam_note": "", "maps": [
+      { "topic_id": "POLITY-067", "kind": "partial", "status": "approved", "note": "Constitutional Bodies slice" },
+      { "topic_id": "GOVERN-020", "kind": "partial", "status": "approved", "note": "UPSC half" }
+    ]},
+    { "key": "lx-21", "seq": 21, "sec": "s2", "title": "SPSC", "exam_note": "", "maps": [
+      { "topic_id": "POLITY-067", "kind": "partial", "status": "approved", "note": "Constitutional Bodies slice" }
+    ]},
+    { "key": "lx-22", "seq": 22, "sec": "s2", "title": "Election Commission", "exam_note": "", "maps": [
+      { "topic_id": "POLITY-067", "kind": "partial", "status": "approved", "note": "Constitutional Bodies slice" },
+      { "topic_id": "GOVERN-019", "kind": "partial", "status": "approved", "note": "ECI half (completes with CAG)" }
+    ]},
+    { "key": "lx-23", "seq": 23, "sec": "s2", "title": "Anti-Defection Law", "exam_note": "", "maps": [
+      { "topic_id": "POLITY-070", "kind": "partial", "status": "approved", "note": "Tenth Schedule" },
+      { "topic_id": "POLITY-074", "kind": "partial", "status": "approved", "note": "Contemporary Anti-Defection" },
+      { "topic_id": "GOVERN-025", "kind": "partial", "status": "approved", "note": "Anti-defection measures" }
+    ]},
+    { "key": "lx-24", "seq": 24, "sec": "s3", "title": "Citizenship", "exam_note": "", "maps": [
+      { "topic_id": "POLITY-014", "kind": "full", "status": "approved", "note": "" },
+      { "topic_id": "POLITY-015", "kind": "full", "status": "approved", "note": "" }
+    ]},
+    { "key": "lx-25", "seq": 25, "sec": "s3", "title": "Fundamental Rights", "exam_note": "", "maps": [
+      { "topic_id": "POLITY-016", "kind": "full", "status": "approved", "note": "" },
+      { "topic_id": "POLITY-017", "kind": "full", "status": "approved", "note": "" },
+      { "topic_id": "POLITY-018", "kind": "full", "status": "approved", "note": "" },
+      { "topic_id": "POLITY-019", "kind": "full", "status": "approved", "note": "" },
+      { "topic_id": "POLITY-020", "kind": "full", "status": "approved", "note": "" },
+      { "topic_id": "POLITY-021", "kind": "full", "status": "approved", "note": "" },
+      { "topic_id": "POLITY-022", "kind": "full", "status": "approved", "note": "" }
+    ]},
+    { "key": "lx-26", "seq": 26, "sec": "s3", "title": "Directive Principles of State Policy", "exam_note": "", "maps": [
+      { "topic_id": "POLITY-023", "kind": "full", "status": "approved", "note": "" },
+      { "topic_id": "POLITY-024", "kind": "full", "status": "approved", "note": "" }
+    ]},
+    { "key": "lx-27", "seq": 27, "sec": "s3", "title": "Fundamental Duties", "exam_note": "", "maps": [
+      { "topic_id": "POLITY-025", "kind": "full", "status": "approved", "note": "" }
+    ]},
+    { "key": "lx-28", "seq": 28, "sec": "s3", "title": "Amendment of Constitution", "exam_note": "", "maps": [
+      { "topic_id": "POLITY-027", "kind": "partial", "status": "approved", "note": "Types of majorities & amendment process" },
+      { "topic_id": "POLITY-013", "kind": "partial", "status": "approved", "note": "Amendability of Preamble" }
+    ]},
+    { "key": "lx-29", "seq": 29, "sec": "s3", "title": "Basic Structure of the Constitution", "exam_note": "", "maps": [
+      { "topic_id": "POLITY-027", "kind": "partial", "status": "approved", "note": "Basic structure doctrine" }
+    ]},
+    { "key": "lx-30", "seq": 30, "sec": "s4", "title": "Panchayati Raj", "exam_note": "", "maps": [
+      { "topic_id": "POLITY-056", "kind": "partial", "status": "approved", "note": "73rd Amendment" },
+      { "topic_id": "POLITY-057", "kind": "partial", "status": "approved", "note": "PRI governance aspects" },
+      { "topic_id": "GOVERN-027", "kind": "partial", "status": "approved", "note": "Funds, Functions & Functionaries" }
+    ]},
+    { "key": "lx-31", "seq": 31, "sec": "s4", "title": "Municipalities", "exam_note": "", "maps": [
+      { "topic_id": "POLITY-056", "kind": "partial", "status": "approved", "note": "74th Amendment (completes with Panchayati Raj)" },
+      { "topic_id": "POLITY-057", "kind": "partial", "status": "approved", "note": "Urban local bodies & Smart Cities" },
+      { "topic_id": "GOVERN-027", "kind": "partial", "status": "approved", "note": "Local governance" }
+    ]},
+    { "key": "lx-32", "seq": 32, "sec": "s5", "title": "Union Territories", "exam_note": "", "maps": [
+      { "topic_id": "POLITY-031", "kind": "partial", "status": "approved", "note": "Union Territories slice" }
+    ]},
+    { "key": "lx-33", "seq": 33, "sec": "s5", "title": "Scheduled & Tribal Areas", "exam_note": "", "maps": [
+      { "topic_id": "GOVERN-038", "kind": "full", "status": "approved", "note": "" },
+      { "topic_id": "POLITY-031", "kind": "partial", "status": "approved", "note": "5th & 6th Schedule Areas" }
+    ]},
+    { "key": "lx-34", "seq": 34, "sec": "s6", "title": "Parliamentary Committees + Forums + Groups", "exam_note": "", "subtopics": [
+      { "key": "lx-34a", "title": "Parliamentary Committees", "maps": [{ "topic_id": "POLITY-049", "kind": "partial", "status": "approved", "note": "Committees slice" }] },
+      { "key": "lx-34b", "title": "Parliamentary Forums", "maps": [] },
+      { "key": "lx-34c", "title": "Parliamentary Groups", "maps": [] }
+    ], "maps": [
+      { "topic_id": "POLITY-049", "kind": "partial", "status": "approved", "note": "Forums & Groups flagged unmatched" }
+    ]},
+    { "key": "lx-35", "seq": 35, "sec": "s7", "title": "GST, National Commissions for SCs, STs & BCs + Linguistic Minorities", "exam_note": "", "subtopics": [
+      { "key": "lx-35a", "title": "GST Council", "maps": [{ "topic_id": "POLITY-067", "kind": "partial", "status": "approved", "note": "" }] },
+      { "key": "lx-35b", "title": "National Commission for SCs", "maps": [{ "topic_id": "POLITY-067", "kind": "partial", "status": "approved", "note": "" }, { "topic_id": "GOVERN-021", "kind": "partial", "status": "approved", "note": "" }] },
+      { "key": "lx-35c", "title": "National Commission for STs", "maps": [{ "topic_id": "POLITY-067", "kind": "partial", "status": "approved", "note": "" }, { "topic_id": "GOVERN-021", "kind": "partial", "status": "approved", "note": "" }] },
+      { "key": "lx-35d", "title": "National Commission for BCs (NCBC)", "maps": [{ "topic_id": "POLITY-067", "kind": "partial", "status": "approved", "note": "" }] },
+      { "key": "lx-35e", "title": "Special Officer for Linguistic Minorities", "maps": [{ "topic_id": "POLITY-067", "kind": "partial", "status": "approved", "note": "" }] }
+    ], "maps": [
+      { "topic_id": "POLITY-067", "kind": "partial", "status": "approved", "note": "" },
+      { "topic_id": "GOVERN-021", "kind": "partial", "status": "approved", "note": "" }
+    ]},
+    { "key": "lx-36", "seq": 36, "sec": "s7", "title": "Non-Constitutional Bodies", "exam_note": "", "maps": [
+      { "topic_id": "POLITY-068", "kind": "full", "status": "approved", "note": "" },
+      { "topic_id": "GOVERN-022", "kind": "partial", "status": "approved", "note": "Statutory & regulatory bodies slice" }
+    ]},
+    { "key": "lx-37", "seq": 37, "sec": "s7", "title": "Other Constitutional Dimensions", "exam_note": "", "maps": [
+      { "topic_id": "POLITY-069", "kind": "partial", "status": "ambiguous", "note": "Broad catch-all chapter; Co-operative Societies & Official Languages match POLITY-069" }
+    ]},
+    { "key": "lx-38", "seq": 38, "sec": "s8", "title": "Political Dynamics", "exam_note": "Mains-primary · Optional for Prelims if short on time", "maps": [
+      { "topic_id": "GOVERN-024", "kind": "full", "status": "approved", "note": "Electoral laws & reforms" },
+      { "topic_id": "POLITY-070", "kind": "partial", "status": "approved", "note": "Political parties & regional parties" },
+      { "topic_id": "GOVERN-025", "kind": "partial", "status": "approved", "note": "Party system & coalitions" },
+      { "topic_id": "GOVERN-018", "kind": "partial", "status": "approved", "note": "Pressure groups" }
+    ]},
+    { "key": "lx-39", "seq": 39, "sec": "s8", "title": "Cover all remaining chapters", "exam_note": "Catch-all task — split into specific chapters or map manually", "maps": [] }
+  ]
+}

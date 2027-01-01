@@ -47,4 +47,20 @@ export const api = {
     }),
   adminOverrides: () => request('/api/admin/overrides'),
   adminStats: () => request('/api/admin/stats'),
+
+  // Books & Resources module
+  booksBundle: () => request('/api/books/bundle'),
+  createBook: (payload) => request('/api/books', { method: 'POST', body: JSON.stringify(payload) }),
+  updateBook: (bookId, payload) => request(`/api/books/${encodeURIComponent(bookId)}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  deleteBook: (bookId) => request(`/api/books/${encodeURIComponent(bookId)}`, { method: 'DELETE' }),
+  createBookSection: (bookId, payload) => request(`/api/books/${encodeURIComponent(bookId)}/sections`, { method: 'POST', body: JSON.stringify(payload) }),
+  createBookItem: (bookId, payload) => request(`/api/books/${encodeURIComponent(bookId)}/items`, { method: 'POST', body: JSON.stringify(payload) }),
+  updateBookItem: (itemId, payload) => request(`/api/books/items/${encodeURIComponent(itemId)}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  deleteBookItem: (itemId) => request(`/api/books/items/${encodeURIComponent(itemId)}`, { method: 'DELETE' }),
+  reorderBookItems: (bookId, ordered_ids) => request(`/api/books/${encodeURIComponent(bookId)}/reorder`, { method: 'POST', body: JSON.stringify({ ordered_ids }) }),
+  saveBookItemProgress: (itemId, payload) => request(`/api/books/items/${encodeURIComponent(itemId)}/progress`, { method: 'PUT', body: JSON.stringify(payload) }),
+  saveMapping: (itemId, payload) => request(`/api/books/items/${encodeURIComponent(itemId)}/mappings`, { method: 'POST', body: JSON.stringify(payload) }),
+  deleteMapping: (mappingId) => request(`/api/books/mappings/${encodeURIComponent(mappingId)}`, { method: 'DELETE' }),
+  importBookChapters: (bookId, payload) => request(`/api/books/${encodeURIComponent(bookId)}/import`, { method: 'POST', body: JSON.stringify(payload) }),
+  saveRevisionSettings: (intervals) => request('/api/revisions/settings', { method: 'PUT', body: JSON.stringify({ intervals }) }),
 };
