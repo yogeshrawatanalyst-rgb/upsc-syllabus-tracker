@@ -76,7 +76,9 @@ const SCHEMA_STATEMENTS = [
 
 export async function ensureBooksSchema(env) {
   if (schemaReady) return;
-  await env.DB.batch(SCHEMA_STATEMENTS.map((sql) => env.DB.prepare(sql)));
+  for (const sql of SCHEMA_STATEMENTS) {
+    await env.DB.prepare(sql).run();
+  }
   schemaReady = true;
 }
 
@@ -84,37 +86,53 @@ export async function ensureDefaultBookForUser(env, userId, topicMap) {
   const existing = await env.DB.prepare(
     'SELECT id FROM books WHERE user_id = ? AND template_key = ? LIMIT 1'
   ).bind(userId, laxmikanthSeed.template_key).first();
-  if (existing) return existing.id;
+
+  if (existing) {
+    // Self-heal if an earlier partial seed created the book row with 0 chapters
+    const cnt = await env.DB.prepare(
+      'SELECT COUNT(*) AS c FROM book_items WHERE book_id = ?'
+    ).bind(existing.id).first();
+    if ((cnt?.c || 0) > 0) return existing.id;
+    await env.DB.prepare('DELETE FROM books WHERE id = ?').bind(existing.id).run();
+  }
 
   const nowIso = new Date().toISOString();
   const bookId = `bk-${crypto.randomUUID()}`;
-  const stmts = [
-    env.DB.prepare(
-      'INSERT INTO books (id, user_id, template_key, title, author, subject, subtitle, status, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-    ).bind(
-      bookId, userId, laxmikanthSeed.template_key,
-      laxmikanthSeed.title, laxmikanthSeed.author, laxmikanthSeed.subject,
-      laxmikanthSeed.subtitle, 'active', 1, nowIso, nowIso
-    ),
-  ];
 
+  // 1. Create book row
+  await env.DB.prepare(
+    'INSERT INTO books (id, user_id, template_key, title, author, subject, subtitle, status, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+  ).bind(
+    bookId, userId, laxmikanthSeed.template_key,
+    laxmikanthSeed.title, laxmikanthSeed.author, laxmikanthSeed.subject,
+    laxmikanthSeed.subtitle, 'active', 1, nowIso, nowIso
+  ).run();
+
+  // 2. Insert sections
   const secIdByKey = {};
+  const secStmts = [];
   laxmikanthSeed.sections.forEach((sec, idx) => {
     const secId = `sec-${crypto.randomUUID()}`;
     secIdByKey[sec.key] = secId;
-    stmts.push(
+    secStmts.push(
       env.DB.prepare(
         'INSERT INTO book_sections (id, book_id, code, title, kind, checkpoint_text, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?)'
       ).bind(secId, bookId, sec.code || '', sec.title, 'section', sec.checkpoint_text || '', idx + 1)
     );
   });
+  await env.DB.batch(secStmts);
 
+  // 3. Insert top-level chapters first (so all parent_item_id FKs exist)
+  const chapterStmts = [];
+  const subtopicStmts = [];
+  const mappingStmts = [];
   let sortIdx = 0;
+
   for (const ch of laxmikanthSeed.chapters) {
     sortIdx++;
     const chId = `bi-${crypto.randomUUID()}`;
     const secId = secIdByKey[ch.sec] || null;
-    stmts.push(
+    chapterStmts.push(
       env.DB.prepare(
         'INSERT INTO book_items (id, book_id, section_id, parent_item_id, item_key, seq_number, title, exam_note, status, sort_order, created_at, updated_at) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)'
       ).bind(chId, bookId, secId, ch.key, ch.seq, ch.title, ch.exam_note || '', 'active', sortIdx, nowIso, nowIso)
@@ -122,7 +140,7 @@ export async function ensureDefaultBookForUser(env, userId, topicMap) {
 
     for (const m of ch.maps || []) {
       if (!topicMap[m.topic_id]) continue;
-      stmts.push(
+      mappingStmts.push(
         env.DB.prepare(
           'INSERT OR IGNORE INTO book_syllabus_mappings (id, user_id, book_item_id, syllabus_topic_id, coverage_kind, match_status, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
         ).bind(`mp-${crypto.randomUUID()}`, userId, chId, m.topic_id, m.kind || 'full', m.status || 'approved', m.note || '', nowIso)
@@ -133,14 +151,14 @@ export async function ensureDefaultBookForUser(env, userId, topicMap) {
       for (const sub of ch.subtopics) {
         sortIdx++;
         const subId = `bi-${crypto.randomUUID()}`;
-        stmts.push(
+        subtopicStmts.push(
           env.DB.prepare(
             'INSERT INTO book_items (id, book_id, section_id, parent_item_id, item_key, seq_number, title, exam_note, status, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)'
           ).bind(subId, bookId, secId, chId, sub.key, sub.title, '', 'active', sortIdx, nowIso, nowIso)
         );
         for (const sm of sub.maps || []) {
           if (!topicMap[sm.topic_id]) continue;
-          stmts.push(
+          mappingStmts.push(
             env.DB.prepare(
               'INSERT OR IGNORE INTO book_syllabus_mappings (id, user_id, book_item_id, syllabus_topic_id, coverage_kind, match_status, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
             ).bind(`mp-${crypto.randomUUID()}`, userId, subId, sm.topic_id, sm.kind || 'partial', sm.status || 'approved', sm.note || '', nowIso)
@@ -150,9 +168,14 @@ export async function ensureDefaultBookForUser(env, userId, topicMap) {
     }
   }
 
-  // Execute in safe D1 batch chunks
-  for (let i = 0; i < stmts.length; i += 60) {
-    await env.DB.batch(stmts.slice(i, i + 60));
+  for (let i = 0; i < chapterStmts.length; i += 25) {
+    await env.DB.batch(chapterStmts.slice(i, i + 25));
+  }
+  for (let i = 0; i < subtopicStmts.length; i += 25) {
+    await env.DB.batch(subtopicStmts.slice(i, i + 25));
+  }
+  for (let i = 0; i < mappingStmts.length; i += 25) {
+    await env.DB.batch(mappingStmts.slice(i, i + 25));
   }
   return bookId;
 }
@@ -174,11 +197,21 @@ function parseIntervals(raw) {
 export async function handleBooksRequest({ path, method, request, env, user, topicMap, json, err, readJson }) {
   if (!path.startsWith('/api/books') && !path.startsWith('/api/revisions')) return null;
 
-  await ensureBooksSchema(env);
+  try {
+    await ensureBooksSchema(env);
+  } catch (ddlErr) {
+    console.error('Books schema error:', ddlErr);
+    return json({ error: `Could not initialize Books tables: ${ddlErr?.message || 'database error'}` }, 500);
+  }
 
   // GET /api/books/bundle
   if (path === '/api/books/bundle' && method === 'GET') {
-    await ensureDefaultBookForUser(env, user.id, topicMap);
+    try {
+      await ensureDefaultBookForUser(env, user.id, topicMap);
+    } catch (seedErr) {
+      console.error('Books seed error:', seedErr);
+      return json({ error: `Could not initialize Laxmikanth starter book: ${seedErr?.message || 'database error'}` }, 500);
+    }
     const [booksRes, secRes, itemsRes, mapRes, progRes, revRow, impRes, evRes] = await Promise.all([
       env.DB.prepare('SELECT * FROM books WHERE user_id = ? ORDER BY sort_order ASC, created_at ASC').bind(user.id).all(),
       env.DB.prepare('SELECT s.* FROM book_sections s JOIN books b ON b.id = s.book_id WHERE b.user_id = ? ORDER BY s.sort_order ASC').bind(user.id).all(),

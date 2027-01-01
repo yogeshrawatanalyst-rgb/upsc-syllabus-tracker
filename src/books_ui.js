@@ -12,6 +12,15 @@ const FUTURE_EXAMPLES = [
 export function renderBooksLibrary(state) {
   const bd = state.booksData;
   if (!bd) {
+    if (state.booksError) {
+      return `
+        <div class="empty-state">
+          <h3>Could not load Books &amp; Resources</h3>
+          <p>${esc(state.booksError)}</p>
+          <button class="btn btn-primary btn-sm" data-action="retry-books" type="button">Retry</button>
+        </div>
+      `;
+    }
     return `<div class="empty-state"><div class="spinner" style="margin:0 auto 10px;"></div><p>Loading your Books &amp; Resources…</p></div>`;
   }
   const showArchived = state.bookShowArchived;
@@ -434,6 +443,15 @@ function renderImportHistory(bd, book) {
 export function renderRevisionsView(state, topicById) {
   const bd = state.booksData;
   if (!bd) {
+    if (state.booksError) {
+      return `
+        <div class="empty-state">
+          <h3>Could not load revision schedule</h3>
+          <p>${esc(state.booksError)}</p>
+          <button class="btn btn-primary btn-sm" data-action="retry-books" type="button">Retry</button>
+        </div>
+      `;
+    }
     return `<div class="empty-state"><div class="spinner" style="margin:0 auto 10px;"></div><p>Loading revision schedule…</p></div>`;
   }
   const { intervals, queue, checkpoints } = buildRevisionQueue({ booksData: bd, topicById, todayStr: todayISO() });

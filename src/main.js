@@ -102,6 +102,8 @@ const state = {
 
   // Books & Resources module
   booksData: null,
+  booksLoading: false,
+  booksError: '',
   activeBookId: null,
   bookSubTab: 'chapters',
   bookShowArchived: false,
@@ -1482,6 +1484,8 @@ document.addEventListener('click', async (ev) => {
     state.user = null;
     state.progress = {};
     state.booksData = null;
+    state.booksError = '';
+    state.booksLoading = false;
     state.activeBookId = null;
     state.bookModal = null;
     state.lbData = null;
@@ -1498,6 +1502,13 @@ document.addEventListener('click', async (ev) => {
     state.view = view;
     if (view === 'leaderboard' && !state.lbData) fetchLeaderboard();
     else if (view === 'admin' && !state.adminStats) fetchAdminData('users');
+    else if ((view === 'books' || view === 'revisions') && !state.booksData && !state.booksLoading) {
+      render();
+      await reloadBooks();
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
     render();
     window.scrollTo({ top: 0, behavior: 'smooth' });
     return;
@@ -1920,6 +1931,13 @@ document.addEventListener('click', async (ev) => {
     state.bookModal = null;
     state.importPreview = null;
     renderModal();
+    return;
+  }
+  if (a === 'retry-books') {
+    state.booksError = '';
+    render();
+    await reloadBooks();
+    render();
     return;
   }
   if (a === 'toggle-archived-books') { state.bookShowArchived = !state.bookShowArchived; render(); return; }
